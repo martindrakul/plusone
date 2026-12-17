@@ -1,0 +1,67 @@
+# CurseForge project page
+
+Copy these into the project form at authors.curseforge.com.
+
+## Project name
+
+PlusOne
+
+If that name is already taken, use **PlusOne Loot Tracker**. The addon folder stays `PlusOne` either way.
+
+## Summary
+
+Long-term MS +1 and OS +1 tracking and a shared loot log for your guild, synced between members and kept in step with Gargul.
+
+## Category and game version
+
+- Main category: **Guild**
+- Game: World of Warcraft, file game version **WoW Forever 1.60.1** (newer Forever versions are fine too)
+- License: **MIT**
+- Avatar: `plusone-avatar-400.png`
+- Source: https://github.com/martindrakul/plusone
+
+## Description
+
+Paste everything below the line into the description editor.
+
+---
+
+# PlusOne
+
+**Long-term +1 loot tracking for your guild, with a loot log everyone can see.**
+
+Running a +1 loot system means keeping track of who got what, raid after raid. PlusOne does it inside the game: officers log items as they hand them out, each with an MS or OS +1, and every member of the guild with the addon sees the same standings and the same loot log. No spreadsheet to keep up to date, no arguing about who already got an upgrade.
+
+## Features
+
+- **MS +1 and OS +1 standings** for the whole guild: search, filter by your group, online members or the whole guild, and sort by any column.
+- **Loot log:** every item a guild member received, newest first: the day, the item, who got it, MS or OS, and whether it came with a +1. Search, filter by date and by +1, and link items in chat.
+- **Gargul integration:** items you hand out with Gargul are logged automatically. Edit or delete the award in Gargul and PlusOne follows. Disenchants are never counted. PlusOne also fills in Gargul's own +1 column, so Gargul's roll table ranks rolls the same way.
+- **Add items for past raids:** pick a player, shift-click or drag in the item (or paste its ID or a Wowhead link), choose the raid day, MS or OS, and whether it counts as a +1. Enter a whole raid in one go.
+- **Roll window:** when an item is up, rolls are ranked main spec first, then fewest +1s, then the highest roll. Give the +1 with one click or post the ranking to raid chat.
+- **Raids that don't count:** when you take master loot, PlusOne asks whether this raid counts +1s. Farm runs still get their items logged, without +1s.
+- **Officers edit, everyone views:** only the Guild Master, the ranks you choose and an "Also allowed" list (for raid leaders) can add items or change +1s. Everyone else sees Standings, Loot and History.
+- **Full history with undo:** every change shows who made it and when, and can be undone.
+- **Guild only:** players outside the guild are ignored completely.
+- **Stays in sync:** changes go out to the guild straight away, and anyone who was offline catches up a few seconds after logging in. Officers stay in sync even when guild addon messages don't get through, and nothing is lost during boss fights.
+- **Looks like the game:** built from Blizzard's own window, tab and list styles.
+
+## Getting started
+
+1. Everyone in the guild installs PlusOne. Everyone needs the same major version (2.x).
+2. The Guild Master or an officer opens `/po`, goes to **Settings** and picks which ranks can change +1s, plus any raid leaders of a lower rank.
+3. Hand out loot with Gargul as usual. PlusOne logs it.
+4. For loot from earlier raids, use **Add Item...** on the Standings or Loot tab.
+
+## Commands
+
+- `/po` opens or closes the window.
+- `/po loot [name]` shows who received what.
+- `/po item [name]` adds an item someone received, now or for a past raid (officers).
+- `/po roll [item]` opens the roll window, `/po stop` stops watching rolls.
+- `/po add <name> ms|os [note]` and `/po remove <name> ms|os` change +1s by hand (officers).
+- `/po raid yes|no` says whether this raid counts +1s (officers).
+- `/po reset ms|os|all` resets +1s for everyone, for example at a new raid tier (officers).
+- `/po who` shows who in the guild has PlusOne and whether their data matches yours.
+
+Source and issues: https://github.com/martindrakul/plusone

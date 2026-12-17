@@ -1,0 +1,67 @@
+# PlusOne
+
+Long-term **MS +1** and **OS +1** tracking and a **loot log** for a WoW Forever guild.
+
+Officers log the items people receive, automatically when they hand out loot with Gargul or by hand (also for past raids). Each item can come with an MS or OS +1. Everyone in the guild with the addon sees the same standings and who won what, kept in sync over guild addon messages and whispers. When an item is up, a roll window ranks the rolls: main spec before off spec, fewer +1s first, then the highest roll.
+
+Only guild members take part. Anyone outside the guild (pugs) is ignored everywhere: no +1s, no items logged, their rolls aren't listed.
+
+## Install
+
+Get it from CurseForge (search for PlusOne in the CurseForge app), or download the zip from the [releases](https://github.com/martindrakul/plusone/releases) and unzip it into `World of Warcraft/_forever_/Interface/AddOns`. Everyone in the guild needs the same major version (2.x) to stay in sync.
+
+## For everyone
+
+`/po` opens the window. It's built from Blizzard's own frames, with tabs along the bottom:
+
+- **Standings:** everyone's MS and OS +1s, rank and the last item they got. Search by name, filter by your group, online members, the whole guild or only people with +1s. Click a column header to sort. Double-click a name to see their loot.
+- **Loot:** every item logged, newest first: the day it was received, the item, who got it, MS or OS, and whether it came with a +1. Search by player or item, filter by date and by +1. Shift-click an item to link it.
+- **History:** every change, with who made it and when, including undone entries (greyed out).
+- **Settings** and the **Export** buttons only show for those who can change +1s (see below).
+
+`/po loot [name]` jumps to the loot log. The list updates by itself; if you were offline, you catch up a few seconds after logging in. `/po who` shows who else has PlusOne and whether their data matches yours.
+
+## Who can change things
+
+Only the Guild Master and the ranks chosen in Settings ("Who can add and change +1s"), plus anyone on the "Also allowed" list (say a raid leader of a lower rank), can add items and change +1s. They also get the Settings tab and the Export buttons (CSV of the loot log or the standings, for a spreadsheet). Everyone else only sees Standings, Loot and History. Only officer ranks can change the guild settings; raid leaders on the list see them read-only.
+
+## For officers
+
+- **Gargul:** every item you award to a guild member is logged. In a raid that counts +1s it comes with a +1: OS when you tick Gargul's offspec box, MS otherwise. In a raid that doesn't count, it's logged without a +1. Disenchants and bonus rolls are skipped, and so are items below the chosen quality. Editing an award in Gargul moves the item (and its +1) to the new winner; deleting it removes both.
+- **Add Item** (Standings or Loot tab, right-click a name, or `/po item [name]`): pick a guild member, then shift-click or drag in the item, or type its ID or paste a Wowhead link. Pick the raid day (the arrows go back day by day), MS or OS, whether it counts as a +1, and an optional note. The window stays open after **Add**, so a whole past raid can be entered item after item. Items for a past day are filed under that day.
+- **Change an item:** right-click it in the Loot tab: **Count as a +1** / **Don't count as a +1**, or **Remove from the log**. Every change shows in History and can be undone there.
+- **+1s by hand:** right-click a name in Standings (or select it and use **Change +1s...**) to give or take away an MS or OS +1, with or without a note. Or type `/po add <name> ms|os [note]` and `/po remove <name> ms|os`.
+- **Roll window:** opens when Gargul starts a roll or a raid warning links an item, or with `/po roll [item]`. Pick a row and use **Give MS +1** / **Give OS +1**. If you then also award the item in Gargul, it isn't counted twice. **Post to raid** posts the top of the ranking. In a group led by someone outside the guild it doesn't pop up by itself, unless the master looter is in the guild.
+- **Undo:** right-click any entry in History.
+- **Reset:** History → **Reset +1s...** resets MS, OS or both for everyone, for example at a new raid phase. Items stay in the loot log. A reset can be undone too.
+- **Raids that don't count:** when you take master loot, PlusOne asks whether this raid counts +1s. Answer **No +1s** for a farm run or an alt raid: items are still logged, without +1s, and the roll window ranks by roll only. Everyone in the raid with PlusOne is told. Change it any time with `/po raid yes|no` or the dropdown on the roll window.
+- **Disenchanting:** items sent with Gargul's Disenchant button are never logged. Neither are items handed to the player set as Gargul's disenchanter, unless they rolled on the item and won it.
+- **Gargul's +1s, kept in sync:** PlusOne fills in Gargul's own +1 numbers for guild members, so Gargul's roll table shows them too (MS +1s for an MS roll, OS +1s for an OS roll). Changing a +1 with the arrows in Gargul's +1 window logs it in PlusOne. Ticking Gargul's +1 box when awarding doesn't count twice. If Gargul's +1s get cleared or replaced, PlusOne puts its numbers back. Turn this off in Settings if you'd rather manage Gargul's +1s yourself.
+
+If you hand out loot with Gargul but can't change +1s in PlusOne, your awards aren't logged. An officer can add you to the "Also allowed" list.
+
+## Guild settings
+
+Shared with everyone, changed by officer ranks only:
+
+- which ranks can add and change +1s, and who else is allowed
+- the MS and OS roll ranges (default 1-100 and 1-99, the same as Gargul)
+- the lowest item quality logged from Gargul
+
+## How sync works
+
+Every change is an entry in a shared log. Entries are never edited; an undo or reset is a new entry. Everyone ends up with the same standings and loot log whatever order entries arrive in.
+
+- New entries go out on GUILD (and RAID) straight away, and by whisper to every online officer, so officers stay in sync even if guild addon messages don't get through.
+- On login, and every 20 minutes, each client says hello with a short digest of its log. A member whose digest differs swaps the missing weeks with them by whisper.
+- During boss fights the server holds back addon messages, so changes wait and go out after the fight.
+- Entries only count when an officer made them, or when an officer passes them on.
+- Everyone needs the same major version: 2.x can't sync with 1.x. PlusOne tells you when someone has an older or newer one.
+
+## Development
+
+`lua5.1 tests/sim.lua .` runs an offline simulation of a guild of clients (sync, Gargul, rolls, loot log, Add Item, the windows, lockdown, commands).
+
+PlusOne doesn't use officer notes: Blizzard only lets its own interface write them.
+
+Releases are built by GitHub Actions when a `v*` tag is pushed; see [docs/RELEASING.md](docs/RELEASING.md).

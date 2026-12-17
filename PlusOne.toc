@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: PlusOne
+## Notes: Long-term MS +1 and OS +1 tracking and a loot log for your guild. Officers log items and +1s (by hand, for past raids, or automatically from Gargul), everyone in the guild sees the same synced standings and who won what.
+## Author: Martin
+## Version: @project-version@
+## IconTexture: Interface\Icons\INV_Misc_Note_02
+## SavedVariables: PlusOneDB
+## OptionalDeps: Gargul
+## AddonCompartmentFunc: PlusOne_OnAddonCompartmentClick
+## X-License: MIT
+
+Core.lua
+Guild.lua
+Ledger.lua
+Comm.lua
+Sync.lua
+Raid.lua
+Rolls.lua
+Gargul.lua
+UI.lua
+AddItem.lua
+RollWindow.lua
+Commands.lua
