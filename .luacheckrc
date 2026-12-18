@@ -16,4 +16,6 @@ read_globals = {
   "CreateScrollBoxListLinearView", "GetItemIcon", "ITEM_QUALITY_COLORS", "PanelTemplates_SetNumTabs",
   "PanelTemplates_SetTab", "PlaySound", "SOUNDKIT", "ScrollBoxConstants", "ScrollUtil", "hooksecurefunc",
   "time", "C_DateAndTime", "GetCursorInfo", "ClearCursor",
+  "IsAddOnLoaded", "ColorManager", "LOOT_BORDER_BY_QUALITY", "C_Texture", "HandleModifiedItemClick",
+  "RandomRoll", "GetInventoryItemLink",
 }

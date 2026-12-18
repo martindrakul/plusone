@@ -38,6 +38,7 @@ Running a +1 loot system means keeping track of who got what, raid after raid. P
 - **Loot log:** every item a guild member received, newest first: the day, the item, who got it, MS or OS, and whether it came with a +1. Search, filter by date and by +1, and link items in chat.
 - **Gargul integration:** items you hand out with Gargul are logged automatically. Edit or delete the award in Gargul and PlusOne follows. Disenchants are never counted. PlusOne also fills in Gargul's own +1 column, so Gargul's roll table ranks rolls the same way.
 - **Add items for past raids:** pick a player, shift-click or drag in the item (or paste its ID or a Wowhead link), choose the raid day, MS or OS, and whether it counts as a +1. Enter a whole raid in one go.
+- **MS / OS / Pass buttons for everyone:** when the loot master opens rolls on an item, guild members get a small frame like Blizzard's loot roll with MS, OS and Pass. Each button rolls the right range, so nobody rolls the wrong number. People with Gargul or LootReserve get those addons' windows instead.
 - **Roll window:** when an item is up, rolls are ranked main spec first, then fewest +1s, then the highest roll. Give the +1 with one click or post the ranking to raid chat.
 - **Raids that don't count:** when you take master loot, PlusOne asks whether this raid counts +1s. Farm runs still get their items logged, without +1s.
 - **Officers edit, everyone views:** only the Guild Master, the ranks you choose and an "Also allowed" list (for raid leaders) can add items or change +1s. Everyone else sees Standings, Loot and History.
@@ -59,6 +60,7 @@ Running a +1 loot system means keeping track of who got what, raid after raid. P
 - `/po loot [name]` shows who received what.
 - `/po item [name]` adds an item someone received, now or for a past raid (officers).
 - `/po roll [item]` opens the roll window, `/po stop` stops watching rolls.
+- `/po buttons auto|always|never` chooses when the MS / OS / Pass buttons show up, `/po buttons test` shows a preview.
 - `/po add <name> ms|os [note]` and `/po remove <name> ms|os` change +1s by hand (officers).
 - `/po raid yes|no` says whether this raid counts +1s (officers).
 - `/po reset ms|os|all` resets +1s for everyone, for example at a new raid tier (officers).

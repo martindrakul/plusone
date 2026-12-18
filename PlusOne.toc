@@ -20,4 +20,5 @@ Gargul.lua
 UI.lua
 AddItem.lua
 RollWindow.lua
+RollPopup.lua
 Commands.lua

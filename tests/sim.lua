@@ -4,7 +4,7 @@
 
 local ADDON_DIR = arg[1] or "."
 local FILES = { "Core.lua", "Guild.lua", "Ledger.lua", "Comm.lua", "Sync.lua", "Raid.lua", "Rolls.lua", "Gargul.lua",
-	"UI.lua", "AddItem.lua", "RollWindow.lua", "Commands.lua" }
+	"UI.lua", "AddItem.lua", "RollWindow.lua", "RollPopup.lua", "Commands.lua" }
 
 ---------------------------------------------------------------- clock & timers
 local clock = 1000
@@ -432,6 +432,8 @@ local function newClient(first, last, opts)
 	env.time = function(t) return os.time(t) end
 	env.GetCursorInfo = function() if c.cursorItem then return "item", c.cursorItem end return nil end
 	env.ClearCursor = function() c.cursorItem = nil end
+	c.rolls = {}
+	env.RandomRoll = function(lo, hi) c.rolls[#c.rolls + 1] = lo .. "-" .. hi end
 	env.Gargul = opts.gargul and {
 		Events = {
 			listeners = {},
@@ -1476,6 +1478,132 @@ do
 	advance(5)
 	mem.ns.UI.refresh()
 	check(not tab(mem, 4):IsShown(), "taken off the list: Settings hidden again")
+end
+
+print("-- roll buttons for raiders")
+do
+	makeGroup("raidR", { "ofi cer", "boa woa", "rai der", "mem ber" }, true, "ofi cer")
+	setMasterLooter("raidR", "ofi cer")
+	advance(5)
+	local everyone = { ofi, boa, rai, mem }
+	local function say(event, msg, sender)
+		for _, c in ipairs(everyone) do c.fire(event, msg, sender or "Ofi Cer") end
+	end
+	local function rw(msg, sender) say("CHAT_MSG_RAID_WARNING", msg, sender) end
+	local function popup(c) return c.env.PlusOneRollPopup end
+	local function up(c) return popup(c) ~= nil and popup(c):IsShown() end
+	local function closeAll() for _, c in ipairs(everyone) do c.ns.RollPopup.close() end end
+	local function tick(c) local f = popup(c) if f then f._scripts.OnUpdate(f, 0.1) end end
+	local CLOAK = "|cnIQ4:|Hitem:30001::::|h[Cloak of Tests]|h|r"
+	local RING = "|cnIQ4:|Hitem:30002::::|h[Ring of Tests]|h|r"
+
+	rw("You have 30 seconds to roll on " .. CLOAK)
+	check(up(boa) and up(rai), "Gargul's roll call shows MS / OS / Pass to guildies without Gargul")
+	check(not up(mem), "someone with Gargul gets Gargul's own window instead")
+	check(not up(ofi), "and so does the loot master")
+	eq(rai.ns.RollPopup.current().seconds, 30, "with Gargul's 30 seconds on the timer")
+	eq(popup(rai).name:GetText(), "Cloak of Tests", "the item is named")
+	local ms, os = rai.ns.Ledger.counts("rai der")
+	check(popup(rai).plus:GetText():find(("MS +%d"):format(ms), 1, true) ~= nil
+		and popup(rai).plus:GetText():find(("OS +%d"):format(os), 1, true) ~= nil, "and your own +1s are on it")
+
+	popup(rai).ms:Click()
+	eq(rai.rolls[#rai.rolls], "1-100", "MS rolls the guild's MS range")
+	check(not up(rai), "and the frame goes away")
+	rw("You have 30 seconds to roll on " .. CLOAK)
+	check(not up(rai), "the same call again (a second warning) doesn't bring it back")
+	eq(#rai.rolls, 1, "and nothing rolls twice")
+	popup(boa).pass:Click()
+	check(not up(boa), "Pass closes it")
+	eq(#boa.rolls, 0, "without rolling")
+	rw("Stop your rolls!")
+	rw("You have 20 seconds to roll on " .. CLOAK)
+	check(up(rai) and up(boa), "after the roll ends, a second copy of the same item gets buttons again")
+	popup(boa).os:Click()
+	eq(boa.rolls[#boa.rolls], "1-99", "OS rolls the OS range")
+	rw("Stop your rolls!")
+	check(not up(rai), "Stop your rolls! closes it")
+
+	rw("You have 10 seconds to roll on " .. RING)
+	advance(11)
+	tick(rai)
+	check(not up(rai), "it goes away when the time runs out")
+	closeAll()
+
+	rw(CLOAK .. " was awarded to Rai Der. Congrats!")
+	check(not up(rai) and not up(boa), "an award announcement isn't a roll call")
+	rw(CLOAK .. " " .. RING)
+	check(not up(rai), "nor is a list of what dropped")
+	rw(CLOAK)
+	check(not up(rai), "nor an item on its own")
+	rw("Tie! Boa and Rai roll again for " .. CLOAK)
+	check(not up(rai) and not up(boa), "nor a reroll for named players")
+	rw("PlusOne " .. CLOAK .. ": 1) Rai Der 55 MS +1")
+	check(not up(rai), "nor a ranking posted from the roll window")
+
+	rw("Roll MS/OS for " .. RING)
+	check(up(rai), "a roll call typed by hand works too")
+	check(rai.ns.RollPopup.current().seconds == nil and not popup(rai).timer:IsShown(), "without a timer when it doesn't say how long")
+	advance(61)
+	tick(rai)
+	check(not up(rai), "and it closes itself after a minute")
+	closeAll()
+	rw(RING .. " MS / OS")
+	check(up(rai), "MS / OS with an item counts as a roll call")
+	closeAll()
+
+	say("CHAT_MSG_RAID", "roll " .. RING, "Boa Woa")
+	check(not up(rai), "raid chat from someone who isn't the loot master is ignored")
+	say("CHAT_MSG_RAID", "roll " .. RING, "Ofi Cer")
+	check(up(rai), "but the loot master can call rolls in raid chat")
+	closeAll()
+	boa.fire("CHAT_MSG_RAID_WARNING", "roll " .. RING, "Boa Woa")
+	check(not up(boa), "your own roll call doesn't pop up for you")
+
+	rai.env.SlashCmdList.PLUSONE("buttons never")
+	rw("You have 30 seconds to roll on " .. RING)
+	check(not up(rai), "/po buttons never turns it off")
+	check(printedContains(rai, "Roll buttons: Never"), "and says so")
+	rai.env.SlashCmdList.PLUSONE("buttons auto")
+	mem.env.SlashCmdList.PLUSONE("buttons")
+	check(printedContains(mem, "You have Gargul, so you get its roll window instead"), "/po buttons explains why you don't see it")
+	mem.env.SlashCmdList.PLUSONE("buttons always")
+	rw("You have 30 seconds to roll on " .. RING)
+	check(up(mem), "/po buttons always shows it next to Gargul's")
+	mem.env.SlashCmdList.PLUSONE("buttons auto")
+	closeAll()
+
+	rai.ns.Raid.choose(false)
+	advance(2)
+	rw("You have 30 seconds to roll on " .. RING)
+	check(popup(rai).plus:GetText():find("No +1s", 1, true) ~= nil, "a raid without +1s says so instead of the counts")
+	rai.ns.Raid.choose(true)
+	advance(2)
+	closeAll()
+
+	-- Right-clicking the frame picks when it shows up.
+	rai.ns.RollPopup.preview()
+	popup(rai)._scripts.OnMouseUp(popup(rai), "RightButton")
+	check(rai.menu and rai.menu:find("Unless I have Gargul") ~= nil, "right-click offers the choices")
+	rai.menu:pick("Never")
+	eq(rai.ns.db.settings.rollButtons, "never", "and picking one sticks")
+	rai.ns.RollPopup.setMode("auto")
+
+	rai.env.SlashCmdList.PLUSONE("buttons test")
+	check(up(rai), "/po buttons test shows a preview")
+	local rollsBefore = #rai.rolls
+	popup(rai).ms:Click()
+	eq(#rai.rolls, rollsBefore, "the preview doesn't roll")
+	check(printedContains(rai, "Preview: MS would roll 1-100"), "it says what would happen")
+
+	-- A pug run by another guild.
+	makeGroup("pugR", { "out sider", "rai der" }, true, "out sider")
+	advance(5)
+	rai.fire("CHAT_MSG_RAID_WARNING", "You have 30 seconds to roll on " .. RING, "Out Sider")
+	check(not up(rai), "no buttons in someone else's guild's raid")
+	disband("pugR")
+	disband("raidR")
+	advance(2)
 end
 
 print(("\n%d passed, %d failed. %d addon messages, %d bytes, %d note writes."):format(passed, failed, server.sent, server.bytes, server.noteWrites))

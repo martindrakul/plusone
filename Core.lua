@@ -253,6 +253,7 @@ local SETTINGS_DEFAULTS = {
 	gargulPlusOnes = true,   -- put PlusOne's numbers into Gargul's +1 column
 	announce = true,         -- post +1 changes in raid chat
 	rollWindow = "officers", -- "officers", "everyone" or "never"
+	rollButtons = "auto",    -- MS/OS/Pass popup: "auto" (not with Gargul or LootReserve), "always", "never"
 	debug = false,
 }
 

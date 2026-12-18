@@ -1215,6 +1215,28 @@ local function buildSettings(page)
 		end
 	end)
 	page.rollWindow:SetPoint("TOPLEFT", 0, y - 4)
+	y = y - 40
+
+	local buttonsLabel = label(right, "GameFontNormalSmall", "Show MS / OS / Pass buttons when an item is up")
+	buttonsLabel:SetPoint("TOPLEFT", 0, y)
+	y = y - 16
+	page.rollButtons = dropdown(right, 220, function(_, root)
+		for _, o in ipairs({ "auto", "always", "never" }) do
+			root:CreateRadio(ns.RollPopup.modeText(o), function(v) return ns.RollPopup.mode() == v end, function(v)
+				ns.RollPopup.setMode(v)
+				UI.refresh()
+			end, o)
+		end
+	end)
+	page.rollButtons:SetPoint("TOPLEFT", 0, y - 4)
+	-- Hooked, not set: the dropdown template has its own hover handlers.
+	page.rollButtons:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Roll buttons")
+		GameTooltip:AddLine("When the loot master opens rolls on an item, a small frame like Blizzard's loot roll offers MS, OS and Pass. MS and OS roll the guild's ranges for you. Gargul and LootReserve show their own roll windows, so by default you don't get both. Everyone can change this with /po buttons.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	page.rollButtons:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	y = y - 44
 
 	h = heading(right, "Status")
@@ -1273,6 +1295,7 @@ local function refreshSettings(page)
 	page.gargulPlusOnes:SetEnabled(bridge)
 	page.announce:sync()
 	page.rollWindow:GenerateMenu()
+	page.rollButtons:GenerateMenu()
 
 	local role = ns.iAmEditor() and "|cff20ff20can change +1s|r" or "can view (not change)"
 	local peers, same = 0, 0

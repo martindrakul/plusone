@@ -10,6 +10,7 @@ local function help()
 		"/po item [name] - add an item someone received, now or for a past raid (officers)",
 		"/po roll [item] - open the roll window and start watching rolls",
 		"/po stop - stop watching rolls",
+		"/po buttons auto|always|never|test - MS / OS / Pass buttons when an item is up",
 		"/po add <name> ms|os [note] - give a +1 (officers)",
 		"/po remove <name> ms|os [note] - take a +1 back (officers)",
 		"/po reset ms|os|all - reset +1s for everyone (officers)",
@@ -47,6 +48,7 @@ local function status()
 	ns.print(("Ledger: %d entries, %d items logged. Messages waiting to send: %d."):format(n, #ns.Ledger.loot(), ns.Comm.pending()))
 	local ms, os = ns.Ledger.counts(ns.myKey())
 	ns.print(("Your own +1s: MS +%d, OS +%d."):format(ms, os))
+	ns.print("Roll buttons: " .. ns.RollPopup.modeText() .. ".")
 	if ns.Comm.waitingForLockdown then ns.print("Addon messages are paused during this fight.") end
 end
 
@@ -70,6 +72,8 @@ SlashCmdList["PLUSONE"] = function(input)
 		ns.RollWindow.show()
 	elseif cmd == "stop" then
 		ns.Rolls.stop()
+	elseif cmd == "buttons" or cmd == "rollbuttons" then
+		ns.RollPopup.command(rest)
 	elseif cmd == "add" or cmd == "remove" then
 		local name, kind, note = nameKindNote(rest)
 		if not name then

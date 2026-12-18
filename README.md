@@ -19,6 +19,10 @@ Get it from CurseForge (search for PlusOne in the CurseForge app), or download t
 - **History:** every change, with who made it and when, including undone entries (greyed out).
 - **Settings** and the **Export** buttons only show for those who can change +1s (see below).
 
+**Roll buttons:** when the loot master opens rolls on an item (Gargul's "You have 30 seconds to roll on [item]", or a raid warning like "roll MS/OS [item]"), a small frame like Blizzard's loot roll pops up with **MS**, **OS** and **Pass**. MS and OS roll the guild's ranges for you, so nobody rolls the wrong number. It shows the item and your own +1s, and a timer when the call says how long. Pass closes it, and it goes away by itself when the roll ends. Drag it where you like.
+
+People with Gargul or LootReserve get those addons' own roll windows, so they don't get this one as well. `/po buttons always` shows it anyway, `/po buttons never` turns it off, `/po buttons auto` goes back to the default, and `/po buttons test` shows a preview that doesn't roll. Right-clicking the frame offers the same choices. It only appears in raids run by your own guild.
+
 `/po loot [name]` jumps to the loot log. The list updates by itself; if you were offline, you catch up a few seconds after logging in. `/po who` shows who else has PlusOne and whether their data matches yours.
 
 ## Who can change things

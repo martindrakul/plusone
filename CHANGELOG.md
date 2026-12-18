@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0
+
+- **Roll buttons for everyone:** when the loot master opens rolls on an item, guild members get a small frame like Blizzard's loot roll with **MS**, **OS** and **Pass**. MS and OS roll the guild's ranges (1-100 and 1-99 by default), so nobody rolls the wrong number. It shows the item, your own +1s and, for Gargul's roll calls, the time left. It goes away when you roll or pass, when Gargul says "Stop your rolls!" or when the time runs out
+- It reacts to Gargul's roll calls and to raid warnings like "roll MS/OS [item]". Award announcements, lists of drops and rerolls for named players don't bring it up. In raid chat only the master looter's calls count
+- People with Gargul or LootReserve get those addons' own roll windows, so they don't get this one as well. `/po buttons always|never|auto` changes that for yourself, `/po buttons test` shows a preview that doesn't roll, and right-clicking the frame offers the same choices. Officers also find it under Settings
+- It only appears in raids run by your own guild
+
 ## 2.0.1
 
 - The Settings tab and the Export buttons only show for those who can change +1s (Guild Master, the chosen ranks and the "Also allowed" list). Everyone else sees Standings, Loot and History
