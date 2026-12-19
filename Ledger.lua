@@ -40,6 +40,7 @@ Ledger.DEFAULT_CONFIG = {
 	msMin = 1, msMax = 100,
 	osMin = 1, osMax = 99,
 	quality = 2,       -- lowest item quality logged automatically from Gargul (2 = uncommon)
+	wishlists = true,  -- TMB wishlists come first for main spec rolls
 }
 
 ---------------------------------------------------------------------- encoding
@@ -122,15 +123,16 @@ function Ledger.encodeConfig(cfg)
 	local trusted = {}
 	for _, name in pairs(cfg.trusted or {}) do trusted[#trusted + 1] = clean(name, 48):gsub("[,;=]", " ") end
 	table.sort(trusted)
-	return ("r=%d;tr=%s;ms=%d-%d;os=%d-%d;q=%d"):format(
-		cfg.rank, table.concat(trusted, ","), cfg.msMin, cfg.msMax, cfg.osMin, cfg.osMax, cfg.quality)
+	return ("r=%d;tr=%s;ms=%d-%d;os=%d-%d;q=%d;wl=%d"):format(
+		cfg.rank, table.concat(trusted, ","), cfg.msMin, cfg.msMax, cfg.osMin, cfg.osMax, cfg.quality,
+		cfg.wishlists == false and 0 or 1)
 end
 
 local function copyDefaults()
 	local d = Ledger.DEFAULT_CONFIG
 	return {
 		rank = d.rank, trusted = {}, msMin = d.msMin, msMax = d.msMax,
-		osMin = d.osMin, osMax = d.osMax, quality = d.quality,
+		osMin = d.osMin, osMax = d.osMax, quality = d.quality, wishlists = d.wishlists,
 	}
 end
 
@@ -155,6 +157,8 @@ function Ledger.decodeConfig(s)
 		elseif k == "q" then
 			local n = tonumber(v)
 			if n and n >= 0 and n <= 7 then cfg.quality = math.floor(n) end
+		elseif k == "wl" then
+			cfg.wishlists = v ~= "0"
 		end
 	end
 	return cfg
@@ -197,6 +201,11 @@ end
 
 function Ledger.ready()
 	return stored ~= nil
+end
+
+-- This guild's saved data (PlusOneDB.guilds[guild]), for things kept beside the ledger.
+function Ledger.data()
+	return data
 end
 
 function Ledger.get(id)
@@ -344,7 +353,7 @@ local function rebuild()
 				if e.k == "M" then r.ms = r.ms + e.d else r.os = r.os + e.d end
 			end
 			local got = received(e)
-			if e.i and e.d >= 0 and got >= r.lastT then
+			if e.i and e.d >= 0 and e.g ~= "de" and got >= r.lastT then
 				r.lastT, r.lastItem, r.lastKind, r.lastPlus = got, e.i, e.k, e.d > 0
 			end
 		end
@@ -423,6 +432,11 @@ end
 
 -- Items received, newest first: live entries with an item, with or without a +1.
 -- filterKey limits it to one player.
+-- An item that went to the disenchanter (see Actions.disenchant).
+function Ledger.isDisenchant(e)
+	return type(e) == "table" and e.g == "de"
+end
+
 function Ledger.loot(filterKey)
 	local out = {}
 	for id, e in pairs(byId) do

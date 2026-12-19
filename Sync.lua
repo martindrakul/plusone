@@ -8,7 +8,9 @@
 -- get through.
 --
 -- Message kinds: H hello, C claim, W week digests, Q week request, E entries,
--- P ping, O pong, M this raid counts +1s or not, N what did this raid decide? Every payload starts with a guild tag so other guilds' data in the
+-- P ping, O pong, M this raid counts +1s or not, N what did this raid decide?
+-- L wishlists, J which wishlists I have, K send me your wishlists (Wishlist.lua).
+-- S X loot sessions (LootSession.lua). Every payload starts with a guild tag so other guilds' data in the
 -- same raid is ignored.
 
 local _, ns = ...
@@ -39,6 +41,7 @@ local function send(kind, rest, dist, target)
 	if not tag then return false end
 	return Comm.send(kind, tag .. "~" .. rest, dist, target)
 end
+Sync.send = send
 Sync.send = send
 
 local function myDigest()
@@ -360,6 +363,10 @@ Comm.setHandler(function(kind, payload, sender, dist)
 		ns.Raid.onMode(rest, sender, dist)
 	elseif kind == "N" then
 		ns.Raid.onQuery(sender, dist)
+	elseif kind == "L" or kind == "J" or kind == "K" then
+		ns.Wishlist.onMessage(kind, rest, sender, skey, dist)
+	elseif kind == "S" or kind == "X" then
+		ns.Session.onMessage(kind, rest, sender, skey, dist)
 	end
 end)
 
@@ -431,6 +438,13 @@ function Actions.adjust(name, kind, delta, opts)
 	if not commit(e) then return nil end
 	announce(e, opts)
 	return e
+end
+
+-- An item that went to the disenchanter: logged, never with a +1, marked "de".
+function Actions.disenchant(name, itemID)
+	itemID = tonumber(itemID)
+	if not itemID or itemID <= 0 then return nil end
+	return Actions.adjust(name, "O", 0, { itemID = itemID, gargul = "de", note = "Disenchanted", silent = true })
 end
 
 -- An item received, for a raid now or in the past. plusOne: whether it counts as a +1.

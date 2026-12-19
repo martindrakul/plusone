@@ -1,5 +1,6 @@
 std = "lua51"
 max_line_length = false
+exclude_files = { "Libs/", ".release/" }
 unused_args = false
 globals = { "PlusOneDB", "SlashCmdList", "SLASH_PLUSONE1", "SLASH_PLUSONE2", "StaticPopupDialogs", "PlusOne_OnAddonCompartmentClick", "UISpecialFrames" }
 read_globals = {
@@ -17,5 +18,9 @@ read_globals = {
   "PanelTemplates_SetTab", "PlaySound", "SOUNDKIT", "ScrollBoxConstants", "ScrollUtil", "hooksecurefunc",
   "time", "C_DateAndTime", "GetCursorInfo", "ClearCursor",
   "IsAddOnLoaded", "ColorManager", "LOOT_BORDER_BY_QUALITY", "C_Texture", "HandleModifiedItemClick",
-  "RandomRoll", "GetInventoryItemLink",
+  "RandomRoll", "GetInventoryItemLink", "TooltipDataProcessor", "ItemRefTooltip",
+  "LibStub", "GetLootThreshold", "GetNumLootItems", "GetLootSlotLink", "GetLootSlotInfo", "GetLootSourceInfo",
+  "GetMasterLootCandidate", "GiveMasterLoot", "LOOT_ITEM", "LOOT_ITEM_SELF", "C_Container",
+  "UnitIsGroupAssistant", "C_TooltipInfo", "BIND_TRADE_TIME_REMAINING",
+  "TradeFrame", "GetTradePlayerItemLink", "ERR_TRADE_COMPLETE", "InitiateTrade", "CheckInteractDistance",
 }

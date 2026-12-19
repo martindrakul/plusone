@@ -11,6 +11,11 @@ local function help()
 		"/po roll [item] - open the roll window and start watching rolls",
 		"/po stop - stop watching rolls",
 		"/po buttons auto|always|never|test - MS / OS / Pass buttons when an item is up",
+		"/po wishlist [name or item] - TMB wishlists: who is next in line",
+		"/po wishlist update - share the TMB wishlists from Gargul (officers)",
+		"/po tmb - paste a TMB export to share its wishlists (officers)",
+		"/po session [start|stop] - loot session: hand out master loot with PlusOne",
+		"/po de <name> - the loot session's disenchanter",
 		"/po add <name> ms|os [note] - give a +1 (officers)",
 		"/po remove <name> ms|os [note] - take a +1 back (officers)",
 		"/po reset ms|os|all - reset +1s for everyone (officers)",
@@ -49,6 +54,15 @@ local function status()
 	local ms, os = ns.Ledger.counts(ns.myKey())
 	ns.print(("Your own +1s: MS +%d, OS +%d."):format(ms, os))
 	ns.print("Roll buttons: " .. ns.RollPopup.modeText() .. ".")
+	local wl = ns.Wishlist.info()
+	if not ns.Wishlist.enabled() then
+		ns.print("Wishlists: turned off in the guild settings.")
+	elseif wl and wl.entries > 0 then
+		ns.print(("Wishlists: %d entries from %d players, shared by %s on %s."):format(
+			wl.entries, wl.players, ns.UI.nameOf(wl.by), date("%d %b %Y", wl.at)))
+	else
+		ns.print("Wishlists: none yet.")
+	end
 	if ns.Comm.waitingForLockdown then ns.print("Addon messages are paused during this fight.") end
 end
 
@@ -74,6 +88,35 @@ SlashCmdList["PLUSONE"] = function(input)
 		ns.Rolls.stop()
 	elseif cmd == "buttons" or cmd == "rollbuttons" then
 		ns.RollPopup.command(rest)
+	elseif cmd == "tmb" or cmd == "import" then
+		if ns.Wishlist.enabled() then ns.UI.showTMBImport() else ns.print(ns.Wishlist.OFF) end
+	elseif cmd == "session" or cmd == "ml" then
+		local v = rest:lower()
+		if v == "start" then
+			ns.Session.start(ns.Session.disenchanter())
+		elseif v == "stop" or v == "end" then
+			ns.Session.stop()
+		else
+			ns.LootWindow.show()
+		end
+	elseif cmd == "de" or cmd == "disenchanter" then
+		if rest == "" then
+			local de = ns.Session.disenchanter()
+			ns.print(de and ("Disenchanter: " .. ns.UI.nameOf(de) .. ".") or "No disenchanter picked.")
+		elseif not ns.Session.isLootMaster() then
+			ns.print("Start a loot session first (/po session).")
+		else
+			ns.Session.setDisenchanter(ns.key(ns.normalizeTyped(rest) or rest))
+		end
+	elseif cmd == "wishlist" or cmd == "wishlists" or cmd == "wl" then
+		local v = rest:lower()
+		if v == "update" then
+			ns.Wishlist.updateFromGargul()
+		elseif v == "clear" then
+			ns.Wishlist.clear()
+		else
+			ns.UI.showWishlists(rest)
+		end
 	elseif cmd == "add" or cmd == "remove" then
 		local name, kind, note = nameKindNote(rest)
 		if not name then

@@ -59,6 +59,23 @@ function Rolls.start(itemLink, source)
 	return Rolls.session
 end
 
+-- Raid warning when we may (leader or assistant in a raid), raid or party chat otherwise.
+function Rolls.say(msg)
+	if not ns.inGroup() or ns.lockdown() then return end
+	local dist = ns.inRaid() and "RAID" or "PARTY"
+	if ns.inRaid() and ((UnitIsGroupLeader and UnitIsGroupLeader("player"))
+		or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))) then
+		dist = "RAID_WARNING"
+	end
+	local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+	if fn then pcall(fn, msg, dist) end
+end
+
+-- The words Gargul uses too, so everyone's roll buttons (PlusOne or Gargul) pick it up.
+function Rolls.announce(itemLink, seconds)
+	Rolls.say(("You have %d seconds to roll on %s"):format(seconds, itemLink))
+end
+
 function Rolls.stop()
 	local s = Rolls.session
 	if s and s.open then
@@ -99,7 +116,9 @@ end
 local KIND_ORDER = { M = 1, O = 2 }
 
 -- Rolls best first, each with plusOnes = that player's +1s of the kind they rolled.
--- In a raid that doesn't count +1s, it's just main spec, off spec, then highest roll.
+-- Main spec rolls from raiders with the item on their TMB wishlist come first
+-- (wishOrder = their place on their own list, lower wins). In a raid that doesn't
+-- count +1s, it's just main spec, off spec, then highest roll.
 function Rolls.ranked(session)
 	session = session or Rolls.session
 	local out = {}
@@ -109,12 +128,16 @@ function Rolls.ranked(session)
 		if ns.Guild.has(key) then   -- the roster may have loaded since they rolled
 			local ms, os = ns.Ledger.counts(key)
 			r.plusOnes = (r.kind == "M" and ms) or (r.kind == "O" and os) or nil
+			r.wishOrder = useCounts and r.kind == "M" and session.itemID
+				and ns.Wishlist.order(key, session.itemID) or nil
 			out[#out + 1] = r
 		end
 	end
 	table.sort(out, function(a, b)
 		local ka, kb = KIND_ORDER[a.kind] or 3, KIND_ORDER[b.kind] or 3
 		if ka ~= kb then return ka < kb end
+		local wa, wb = a.wishOrder or math.huge, b.wishOrder or math.huge
+		if wa ~= wb then return wa < wb end
 		local pa, pb = a.plusOnes or 0, b.plusOnes or 0
 		if useCounts and pa ~= pb then return pa < pb end
 		if a.roll ~= b.roll then return a.roll > b.roll end
@@ -123,12 +146,44 @@ function Rolls.ranked(session)
 	return out
 end
 
+-- Where a player stands for an item before anyone rolls, by the same rules as
+-- Rolls.ranked: if everyone in the group (guild members) rolled `kind`, how many
+-- would be ahead of them on wishlist and +1s, and how many level with them (the
+-- roll decides between those). Returns place (1 = first), level, total.
+function Rolls.standing(key, itemID, kind)
+	local useCounts = ns.Raid.counting()
+	local function rank(k)
+		local ms, os = ns.Ledger.counts(k)
+		local wish = useCounts and kind == "M" and itemID and ns.Wishlist.order(k, itemID) or math.huge
+		local plus = useCounts and (kind == "M" and ms or os) or 0
+		return wish, plus
+	end
+	local myWish, myPlus = rank(key)
+	local ahead, level, total = 0, 0, 0
+	local group = ns.inGroup() and ns.Guild.groupKeys() or { [key] = true }
+	group[key] = group[key] or true
+	for k in pairs(group) do
+		if k == key or ns.Guild.has(k) then
+			total = total + 1
+			if k ~= key then
+				local w, p = rank(k)
+				if w < myWish or (w == myWish and p < myPlus) then
+					ahead = ahead + 1
+				elseif w == myWish and p == myPlus then
+					level = level + 1
+				end
+			end
+		end
+	end
+	return ahead + 1, level, total
+end
+
 -- Two rolls tied on everything that matters for first place.
 function Rolls.tiedForFirst(list)
 	local a, b = list[1], list[2]
 	if not a or not b or not a.kind then return false end
 	local samePlus = not ns.Raid.counting() or (a.plusOnes or 0) == (b.plusOnes or 0)
-	return a.kind == b.kind and samePlus and a.roll == b.roll
+	return a.kind == b.kind and a.wishOrder == b.wishOrder and samePlus and a.roll == b.roll
 end
 
 ns.on("CHAT_MSG_SYSTEM", function(msg)

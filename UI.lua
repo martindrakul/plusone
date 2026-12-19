@@ -1,5 +1,5 @@
 -- The main window, built from Blizzard's own templates so it looks like the rest of
--- the game: Standings, Loot, History and Settings tabs along the bottom.
+-- the game: Standings, Loot, Wishlists, History and Settings tabs along the bottom.
 
 local _, ns = ...
 
@@ -24,6 +24,10 @@ UI.state = {
 	lootSearch = "",
 	lootRange = 0,         -- days back, 0 = all
 	lootPlus = "all",      -- "all", "plus", "none"
+	wishSearch = "",
+	wishShowAll = false,   -- also list received wishes and ranks without priority
+	wishSort = "item",     -- "item" or "player"
+	wishSortAsc = true,
 	historyFor = nil,      -- key
 }
 
@@ -302,6 +306,7 @@ local function itemCell(row, col, onEnter)
 	end)
 	return holder
 end
+UI.itemCell = itemCell
 
 local function linkItem(itemID)
 	local link = itemID and ns.itemLink(itemID)
@@ -665,7 +670,11 @@ local LOOT_COLS = {
 local function lootTooltip(tt, e)
 	tt:SetHyperlink("item:" .. e.i)
 	tt:AddLine(" ")
-	tt:AddDoubleLine(e.p, ("%s, %s"):format(ns.kindLabel(e.k), e.d > 0 and "+1" or "no +1"), 1, 1, 1, 1, 1, 1)
+	if ns.Ledger.isDisenchant(e) then
+		tt:AddDoubleLine(e.p, "disenchanted", 1, 1, 1, 0.69, 0.56, 1)
+	else
+		tt:AddDoubleLine(e.p, ("%s, %s"):format(ns.kindLabel(e.k), e.d > 0 and "+1" or "no +1"), 1, 1, 1, 1, 1, 1)
+	end
 	if e.x then
 		tt:AddLine(("Received %s, added by %s on %s"):format(longDate(Ledger.received(e)), e.by, longDate(e.t)), 0.7, 0.7, 0.7, true)
 	else
@@ -756,7 +765,11 @@ local function buildLoot(page)
 		row.date:SetText(shortDate(Ledger.received(e)))
 		row.item:setItem(e.i)
 		row.player:SetText(colorName(e.p, ns.key(e.p)))
-		row.spec:SetText(e.k == "M" and "|cff7fd17fMS|r" or "|cff7fb3ffOS|r")
+		if ns.Ledger.isDisenchant(e) then
+			row.spec:SetText("|cffb08fffDE|r")
+		else
+			row.spec:SetText(e.k == "M" and "|cff7fd17fMS|r" or "|cff7fb3ffOS|r")
+		end
 		row.plus:SetText(e.d > 0 and "|cff20ff20+1|r" or (GREY .. "no +1|r"))
 	end)
 
@@ -764,6 +777,12 @@ local function buildLoot(page)
 	bottomLeft(page.addItem)
 	page.export = button(page, "Export", 90, function() UI.showExport("loot") end)
 	page.export:SetPoint("LEFT", page.addItem, "RIGHT", 0, 0)
+	page.session = button(page, "Loot session", 110, function() ns.LootWindow.toggle() end)
+	page.session:SetPoint("LEFT", page.export, "RIGHT", 0, 0)
+	tooltip(page.session, function(tt)
+		tt:AddLine("Loot session")
+		tt:AddLine("Hand out loot with PlusOne instead of Gargul, in guild raids: rolls, awards, the disenchanter and trades.", 1, 1, 1, true)
+	end)
 	page.hint = label(page, "GameFontDisableSmall")
 	bottomRight(page.hint, 6)
 	page.hint:SetJustifyH("RIGHT")
@@ -794,7 +813,218 @@ local function refreshLoot(page)
 	local editor = ns.iAmEditor()
 	page.addItem:SetShown(editor)
 	page.export:SetShown(editor)
+	page.session:SetShown(editor)
 	page.hint:SetText(editor and "Right-click an item to change or remove it. Shift-click to link it." or "Shift-click an item to link it in chat.")
+end
+
+---------------------------------------------------------------------- wishlists
+
+local WISH_COLS = {
+	{ key = "item", text = "Item", width = 240, sort = true },
+	{ key = "line", text = "In line", width = 62 },
+	{ key = "player", text = "Player", width = 150, sort = true },
+	{ key = "list", text = "Their list", width = 76 },
+	{ key = "status", text = "Status", width = 0 },
+}
+
+local function wishRankLabel(minRank)
+	if minRank == nil then return "Every rank" end
+	if minRank == 0 then return Guild.rankName(0) .. " only" end
+	return Guild.rankName(minRank) .. " and above"
+end
+
+local function wishStatus(x)
+	if x.place == 1 then return "|cff20ff20Next|r" end
+	if x.inLine then return "" end
+	if x.received then return GREY .. "Received|r" end
+	if not Guild.has(x.key) then return GREY .. "Not in the guild|r" end
+	local minRank = ns.Wishlist.minRank()
+	return GREY .. (minRank and ("Below " .. Guild.rankName(minRank)) or "No priority") .. "|r"
+end
+
+local function wishItems()
+	local s = UI.state
+	local search = s.wishSearch:lower()
+	local out = {}
+	for _, x in ipairs(ns.Wishlist.rows()) do
+		local ok = s.wishShowAll or x.inLine
+		if ok and search ~= "" then
+			ok = nameOf(x.key):lower():find(search, 1, true) ~= nil
+				or itemName(x.itemID):lower():find(search, 1, true) ~= nil
+		end
+		if ok then
+			x.itemName = itemName(x.itemID)
+			x.name = nameOf(x.key)
+			out[#out + 1] = x
+		end
+	end
+	local byPlayer = s.wishSort == "player"
+	local asc = s.wishSortAsc
+	table.sort(out, function(a, b)
+		local ka, kb
+		if byPlayer then ka, kb = a.name:lower(), b.name:lower() else ka, kb = a.itemName:lower(), b.itemName:lower() end
+		if ka ~= kb then
+			if asc then return ka < kb end
+			return ka > kb
+		end
+		if byPlayer then
+			if a.order ~= b.order then return a.order < b.order end
+			return a.itemID < b.itemID
+		end
+		if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+		if a.inLine ~= b.inLine then return a.inLine end
+		if (a.place or 0) ~= (b.place or 0) then return (a.place or 0) < (b.place or 0) end
+		if a.order ~= b.order then return a.order < b.order end
+		return a.key < b.key
+	end)
+	return out
+end
+UI.wishItems = wishItems
+
+local function wishMenu(owner, x)
+	local name = nameOf(x.key)
+	UI.menu(owner, {
+		{ title = true, text = itemName(x.itemID) .. " - " .. name },
+		{ text = "Show " .. name .. "'s wishlist", fn = function() UI.showWishlists(name) end },
+		{ text = "Show everyone who wants this item", fn = function() UI.showWishlists(itemName(x.itemID)) end },
+		{ text = "Show " .. name .. "'s loot", fn = function() UI.showLoot(x.key) end },
+	})
+end
+
+local function buildWishlists(page)
+	page.search = searchBox(page, 120, function(text)
+		UI.state.wishSearch = text
+		UI.refreshSoon()
+	end)
+	atticPoint(page.search, 6)
+
+	page.showAll = checkbox(page, "Show received", function() return UI.state.wishShowAll end, function(v)
+		UI.state.wishShowAll = v
+		UI.refresh()
+	end)
+	page.showAll:SetPoint("LEFT", page.search, "RIGHT", 10, 0)
+	tooltip(page.showAll, function(tt)
+		tt:AddLine("Show received")
+		tt:AddLine("Also list wishes that are crossed off (the item was received) and players whose rank doesn't get wishlist priority.", 1, 1, 1, true)
+	end)
+
+	-- Officers: which ranks get priority, and sharing a new TMB import from Gargul.
+	page.import = button(page, "Import TMB...", 110, function() UI.showTMBImport() end)
+	page.import:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -30)
+	tooltip(page.import, function(tt)
+		tt:AddLine("Import TMB")
+		tt:AddLine("Paste the export from TMB (ThatsMyBis) and the wishlists are shared with the whole guild. No Gargul needed.", 1, 1, 1, true)
+	end)
+	page.update = button(page, "From Gargul", 96, function() ns.Wishlist.updateFromGargul() end)
+	page.update:SetPoint("RIGHT", page.import, "LEFT", -4, 0)
+	tooltip(page.update, function(tt)
+		tt:AddLine("From Gargul")
+		tt:AddLine("Shares the wishlists from the TMB data imported in Gargul with the whole guild. Importing TMB in Gargul does this by itself.", 1, 1, 1, true)
+	end)
+	page.rank = dropdown(page, 150, function(_, root)
+		root:CreateTitle("Wishlist priority for")
+		local choices = {}
+		for index = 0, 9 do
+			if Guild.ranks[index] then choices[#choices + 1] = index end
+		end
+		for _, index in ipairs(choices) do
+			root:CreateRadio(wishRankLabel(index), function(v) return ns.Wishlist.minRank() == v end, function(v)
+				ns.Wishlist.setMinRank(v)
+				UI.refresh()
+			end, index)
+		end
+		root:CreateRadio(wishRankLabel(nil), function() return ns.Wishlist.minRank() == nil end, function()
+			ns.Wishlist.setMinRank(nil)
+			UI.refresh()
+		end, -1)
+	end)
+	page.rank:SetPoint("RIGHT", page.update, "LEFT", -8, 0)
+
+	local c = WISH_COLS
+	page.headers, page.list = listInInset(page, c, function(key)
+		if UI.state.wishSort == key then
+			UI.state.wishSortAsc = not UI.state.wishSortAsc
+		else
+			UI.state.wishSort = key
+			UI.state.wishSortAsc = true
+		end
+		UI.refresh()
+	end, function(row)
+		row.line = cell(row, c[2], "GameFontHighlight", "CENTER")
+		row.player = cell(row, c[3])
+		row.list = cell(row, c[4], "GameFontHighlightSmall", "CENTER")
+		row.status = cell(row, c[5], "GameFontHighlightSmall")
+		local function enter(self)
+			local x = row.data
+			if not x then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetHyperlink("item:" .. x.itemID)
+			GameTooltip:Show()
+		end
+		row.item = itemCell(row, c[1], enter)
+		row:SetScript("OnClick", function(self, mouse)
+			local x = self.data
+			if not x then return end
+			if mouse == "RightButton" then wishMenu(self, x) return end
+			if IsModifiedClick and IsModifiedClick("CHATLINK") then linkItem(x.itemID) end
+		end)
+	end, function(row, x)
+		row.item:setItem(x.itemID)
+		row.line:SetText(x.place and tostring(x.place) or "")
+		row.player:SetText(colorName(x.name or nameOf(x.key), x.key))
+		row.list:SetText("#" .. x.order)
+		row.status:SetText(wishStatus(x))
+	end)
+
+	page.hint = label(page, "GameFontDisableSmall")
+	page.hint:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 10)
+	page.hint:SetPoint("RIGHT", frame, "RIGHT", -12, 0)
+	page.hint:SetJustifyH("LEFT")
+end
+
+local function refreshWishlists(page)
+	local s = UI.state
+	local info = ns.Wishlist.info()
+	local items = wishItems()
+	local empty
+	if not info or info.entries == 0 then
+		empty = "No wishlists yet.\nWhen an officer imports TMB, the wishlists show up here for everyone."
+	elseif s.wishSearch ~= "" then
+		empty = "Nothing matches."
+	else
+		empty = "Everything on the wishlists has been received."
+	end
+	page.list:setItems(items, empty)
+	page.headers:showSort(s.wishSort, s.wishSortAsc)
+	page.showAll:sync()
+	local editor = ns.iAmEditor()
+	local gargul = editor and ns.GargulBridge.available()
+	page.import:SetShown(editor)
+	page.update:SetShown(gargul)
+	page.rank:ClearAllPoints()
+	page.rank:SetPoint("RIGHT", gargul and page.update or page.import, "LEFT", -8, 0)
+	page.rank:SetShown(editor and info ~= nil)
+	page.rank:GenerateMenu()
+	local text
+	if info and info.entries > 0 then
+		text = ("Shared by %s on %s.  %s get priority.  Their list = place on their own TMB list."):format(
+			nameOf(info.by), longDate(info.at), wishRankLabel(info.minRank))
+	else
+		text = ""
+	end
+	if editor and ns.GargulBridge.available() and ns.Wishlist.gargulIsNewer() then
+		text = "|cffff8800Gargul has newer TMB data: click From Gargul to share it.|r  " .. text
+	end
+	page.hint:SetText(text)
+end
+
+function UI.showWishlists(search)
+	if not ns.Wishlist.enabled() then ns.print(ns.Wishlist.OFF) return end
+	UI.state.wishSearch = search or ""
+	UI.selectTab("wishlists")
+	UI.show()
+	local page = pages.wishlists
+	if page and page.search then page.search:SetText(UI.state.wishSearch) end
 end
 
 ---------------------------------------------------------------------- history
@@ -812,7 +1042,9 @@ local function describe(e, plain)
 		return ("|cffffd100Reset|r %s +1s for everyone"):format(what)
 	end
 	local change
-	if e.d == 0 then
+	if ns.Ledger.isDisenchant(e) then
+		change = "received to disenchant"
+	elseif e.d == 0 then
 		change = ("received (%s, no +1)"):format(ns.kindLabel(e.k))
 	else
 		change = ("%s %s%d"):format(ns.kindLabel(e.k), e.d > 0 and "+" or "", e.d)
@@ -962,7 +1194,8 @@ function UI.exportText(what)
 		local lines = { "Date,Player,Item,Item ID,Spec,+1,Logged by,Note" }
 		for _, e in ipairs(lootItems()) do
 			lines[#lines + 1] = ("%s,%s,%s,%d,%s,%s,%s,%s"):format(date("%Y-%m-%d", Ledger.received(e)), e.p,
-				(itemName(e.i):gsub(",", " ")), e.i, ns.kindLabel(e.k), e.d > 0 and "yes" or "no", e.by, ((e.n or ""):gsub(",", " ")))
+				(itemName(e.i):gsub(",", " ")), e.i, ns.Ledger.isDisenchant(e) and "DE" or ns.kindLabel(e.k),
+				e.d > 0 and "yes" or "no", e.by, ((e.n or ""):gsub(",", " ")))
 		end
 		return table.concat(lines, "\n")
 	end
@@ -1014,6 +1247,58 @@ function UI.showExport(what)
 	box:HighlightText()
 end
 
+-- Officers paste TMB's export here (the text from TMB's Gargul export).
+local importFrame
+
+function UI.showTMBImport()
+	if not ns.iAmEditor() then return end
+	if not importFrame then
+		importFrame = CreateFrame("Frame", "PlusOneTMBImportFrame", UIParent, "ButtonFrameTemplate")
+		ButtonFrameTemplate_HidePortrait(importFrame)
+		importFrame:SetSize(460, 380)
+		importFrame:SetPoint("CENTER")
+		importFrame:SetFrameStrata("DIALOG")
+		importFrame:SetToplevel(true)
+		importFrame:EnableMouse(true)
+		importFrame:SetMovable(true)
+		importFrame:RegisterForDrag("LeftButton")
+		importFrame:SetScript("OnDragStart", importFrame.StartMoving)
+		importFrame:SetScript("OnDragStop", importFrame.StopMovingOrSizing)
+		importFrame:SetTitle("Import TMB wishlists")
+		local hint = label(importFrame, "GameFontHighlightSmall",
+			"On TMB, open your guild's exports, copy the Gargul export and paste it here (Ctrl+V).")
+		hint:SetPoint("TOPLEFT", 14, -32)
+		hint:SetPoint("RIGHT", importFrame, "RIGHT", -14, 0)
+		hint:SetJustifyH("LEFT")
+		local edit = CreateFrame("Frame", nil, importFrame.Inset, "ScrollingEditBoxTemplate")
+		edit:SetPoint("TOPLEFT", 6, -6)
+		edit:SetPoint("BOTTOMRIGHT", -22, 6)
+		local bar = CreateFrame("EventFrame", nil, importFrame.Inset, "MinimalScrollBar")
+		bar:SetPoint("TOPLEFT", edit, "TOPRIGHT", 6, 0)
+		bar:SetPoint("BOTTOMLEFT", edit, "BOTTOMRIGHT", 6, 0)
+		ScrollUtil.RegisterScrollBoxWithScrollBar(edit:GetScrollBox(), bar)
+		importFrame.edit = edit
+		importFrame.status = label(importFrame, "GameFontHighlightSmall")
+		importFrame.status:SetPoint("BOTTOMLEFT", 12, 8)
+		importFrame.status:SetPoint("RIGHT", importFrame, "RIGHT", -120, 0)
+		importFrame.status:SetJustifyH("LEFT")
+		importFrame.go = button(importFrame, "Import", 100, function()
+			local ok, err = ns.TMB.import(importFrame.edit:GetEditBox():GetText())
+			if ok then
+				importFrame:Hide()
+			else
+				importFrame.status:SetText("|cffff4040" .. (err or "Couldn't import that.") .. "|r")
+			end
+		end)
+		importFrame.go:SetPoint("BOTTOMRIGHT", -6, 4)
+		tinsert(UISpecialFrames, "PlusOneTMBImportFrame")
+	end
+	importFrame.edit:SetText("")
+	importFrame.status:SetText("")
+	importFrame:Show()
+	importFrame.edit:GetEditBox():SetFocus()
+end
+
 ---------------------------------------------------------------------- settings
 
 local function draftFrom(cfg)
@@ -1022,6 +1307,7 @@ local function draftFrom(cfg)
 	return {
 		rank = cfg.rank, trusted = trusted, quality = cfg.quality,
 		msMin = cfg.msMin, msMax = cfg.msMax, osMin = cfg.osMin, osMax = cfg.osMax,
+		wishlists = cfg.wishlists ~= false,
 	}
 end
 
@@ -1133,12 +1419,23 @@ local function buildSettings(page)
 		end
 	end)
 	page.quality:SetPoint("TOPLEFT", 0, y - 4)
-	y = y - 40
+	y = y - 36
+
+	page.wishlists = checkbox(left, "Use TMB wishlists",
+		function() return page.draft and page.draft.wishlists end,
+		function(v) if page.draft then page.draft.wishlists = v end UI.refresh() end)
+	page.wishlists:SetPoint("TOPLEFT", -4, y)
+	tooltip(page.wishlists, function(tt)
+		tt:AddLine("TMB wishlists")
+		tt:AddLine("On: raiders with an item on their TMB wishlist go first for a main spec roll, then fewer +1s, then the roll.", 1, 1, 1, true)
+		tt:AddLine("Off: rolls are ranked by +1s only. The Wishlists tab and the wishlist lines are hidden, and TMB imports aren't shared. The lists are kept, so turning this back on brings them back.", 1, 1, 1, true)
+	end)
+	y = y - 34
 
 	page.save = button(left, "Save", 90, function()
 		local d = page.draft
 		local cfg = {
-			rank = d.rank, trusted = d.trusted, quality = d.quality,
+			rank = d.rank, trusted = d.trusted, quality = d.quality, wishlists = d.wishlists,
 			msMin = tonumber(page.msMin:GetText()) or d.msMin, msMax = tonumber(page.msMax:GetText()) or d.msMax,
 			osMin = tonumber(page.osMin:GetText()) or d.osMin, osMax = tonumber(page.osMax:GetText()) or d.osMax,
 		}
@@ -1276,9 +1573,10 @@ local function refreshSettings(page)
 	if fresh or not page.osMin:HasFocus() then page.osMin:SetText(tostring(d.osMin)) end
 	if fresh or not page.osMax:HasFocus() then page.osMax:SetText(tostring(d.osMax)) end
 	page.quality:GenerateMenu()
+	page.wishlists:sync()
 
 	for _, w in ipairs({ page.rank, page.trustedAdd, page.trustedAddButton, page.trustedRemove,
-		page.msMin, page.msMax, page.osMin, page.osMax, page.quality, page.save, page.discard }) do
+		page.msMin, page.msMax, page.osMin, page.osMax, page.quality, page.wishlists, page.save, page.discard }) do
 		w:SetEnabled(canEdit)
 	end
 	local ce = Ledger.configEntry()
@@ -1335,6 +1633,8 @@ end
 local TABS = {
 	{ id = "standings", text = "Standings", build = buildStandings, refresh = refreshStandings },
 	{ id = "loot", text = "Loot", build = buildLoot, refresh = refreshLoot },
+	-- Hidden when the guild settings turn wishlists off.
+	{ id = "wishlists", text = "Wishlists", build = buildWishlists, refresh = refreshWishlists, wishlists = true },
 	{ id = "history", text = "History", build = buildHistory, refresh = refreshHistory },
 	-- Only for those who can change +1s (Guild Master, the chosen ranks, the "Also allowed" list).
 	{ id = "settings", text = "Settings", build = buildSettings, refresh = refreshSettings, officersOnly = true },
@@ -1411,10 +1711,23 @@ function UI.refresh()
 	if not frame or not frame:IsShown() then return end
 	frame:SetTitle(Guild.name and ("PlusOne - " .. Guild.name) or "PlusOne")
 	local editor = ns.iAmEditor()
+	local wishlists = ns.Wishlist.enabled()
+	local prev
 	for _, t in ipairs(TABS) do
-		if t.officersOnly then
-			t.tab:SetShown(editor)
-			if not editor and UI.state.tab == t.id then UI.state.tab = "standings" end
+		local shown = true
+		if t.officersOnly then shown = editor end
+		if t.wishlists then shown = wishlists end
+		t.tab:SetShown(shown)
+		if not shown and UI.state.tab == t.id then UI.state.tab = "standings" end
+		-- Each shown tab sits next to the one before it, so a hidden one leaves no gap.
+		if shown then
+			t.tab:ClearAllPoints()
+			if prev then
+				t.tab:SetPoint("TOPLEFT", prev, "TOPRIGHT", 3, 0)
+			else
+				t.tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
+			end
+			prev = t.tab
 		end
 	end
 	for _, t in ipairs(TABS) do
@@ -1448,7 +1761,7 @@ function UI.toggle()
 end
 
 for _, event in ipairs({ "PLUSONE_LEDGER_CHANGED", "PLUSONE_ROSTER", "PLUSONE_GROUP", "PLUSONE_PEERS", "PLUSONE_RAID_MODE",
-	"PLUSONE_COMM_LOCKDOWN", "PLUSONE_COMM_RESUMED", "GET_ITEM_INFO_RECEIVED" }) do
+	"PLUSONE_COMM_LOCKDOWN", "PLUSONE_COMM_RESUMED", "PLUSONE_WISHLIST", "GET_ITEM_INFO_RECEIVED" }) do
 	ns.on(event, refreshSoon)
 end
 

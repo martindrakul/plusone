@@ -55,7 +55,8 @@ function RollPopup.wanted()
 	if not ns.db then return false end
 	local mode = RollPopup.mode()
 	if mode == "never" then return false end
-	if mode == "auto" and RollPopup.otherRoller() then return false end
+	-- In a PlusOne loot session, PlusOne runs the rolls: Gargul's window won't come.
+	if mode == "auto" and RollPopup.otherRoller() and not ns.Session.active() then return false end
 	if not ns.Ledger.ready() or not ns.inGroup() then return false end
 	return ns.Guild.isGuildGroup()
 end
@@ -126,6 +127,7 @@ end
 
 local function isLooter(sender)
 	local key = ns.key(sender)
+	if ns.Session.isLootMasterKey(key) then return true end
 	local unit = ns.Raid.masterLooterUnit()
 	return key ~= nil and unit ~= nil and ns.key(ns.unitName(unit)) == key
 end
@@ -219,6 +221,10 @@ local function rollButton(kind, atlas, file, title)
 			if ns.Raid.counting() then
 				local ms, os = ns.Ledger.counts(ns.myKey())
 				tt:AddLine(("You have %s +%d."):format(ns.kindLabel(kind), kind == "M" and ms or os), 0.7, 0.7, 0.7)
+				local order = kind == "M" and current and ns.Wishlist.order(ns.myKey(), current.itemID)
+				if order then
+					tt:AddLine(("It's #%d on your wishlist, so your MS roll goes ahead of anyone without it."):format(order), 1, 0.82, 0, true)
+				end
 			end
 		end
 		tt:AddLine("Right-click the frame to choose when it shows up.", 0.5, 0.5, 0.5, true)
@@ -302,6 +308,25 @@ local function build()
 	frame.os = rollButton("O", "lootroll-toast-icon-greed", "Coin", "Off spec")
 	frame.os:SetPoint("TOP", frame.ms, "BOTTOM", 0, 5)
 
+	-- Under the toast: your wishlist and where you stand for main and off spec.
+	frame.info = CreateFrame("Frame", nil, frame)
+	frame.info:SetSize(277, 50)
+	frame.info:SetPoint("TOP", frame, "BOTTOM", 0, 2)
+	local infoBg = frame.info:CreateTexture(nil, "BACKGROUND")
+	infoBg:SetAllPoints()
+	infoBg:SetColorTexture(0, 0, 0, 0.75)
+	local function infoLine(anchor, y)
+		local fs = frame.info:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		fs:SetPoint("TOPLEFT", anchor or frame.info, anchor and "BOTTOMLEFT" or "TOPLEFT", anchor and 0 or 10, y)
+		fs:SetWidth(257)
+		fs:SetJustifyH("LEFT")
+		fs:SetWordWrap(false)
+		return fs
+	end
+	frame.wish = infoLine(nil, -6)
+	frame.msLine = infoLine(frame.wish, -3)
+	frame.osLine = infoLine(frame.msLine, -3)
+
 	frame.timer = CreateFrame("StatusBar", nil, frame)
 	frame.timer:SetSize(190, 8)
 	frame.timer:SetPoint("BOTTOMLEFT", 3, 2)
@@ -333,17 +358,50 @@ function RollPopup.refresh()
 	frame.name:SetText(current.link:match("|h%[(.-)%]|h") or "")
 	frame.name:SetVertexColor(r, g, b)
 	frame.border:SetVertexColor(r, g, b)
+	local lines = {}
 	if ns.Raid.counting() then
 		local ms, os = ns.Ledger.counts(ns.myKey())
 		frame.plus:SetText(("Your +1s:  |cffffffffMS +%d   OS +%d|r"):format(ms, os))
+		if ns.Wishlist.enabled() then
+			local order = current.itemID and ns.Wishlist.order(ns.myKey(), current.itemID)
+			lines[#lines + 1] = order and ("|cffffd100On your wishlist: #%d on your list|r"):format(order)
+				or "|cff999999Not on your wishlist|r"
+		end
+		lines[#lines + 1] = "Main spec: " .. RollPopup.standingText("M")
+		lines[#lines + 1] = "Off spec: " .. RollPopup.standingText("O") .. " |cff999999(after main spec)|r"
 	else
 		frame.plus:SetText("|cff999999No +1s in this raid|r")
+		lines[1] = "No +1s in this raid: main spec first,"
+		lines[2] = "then the highest roll wins."
 	end
+	-- The lines under the toast, top down; the strip fits however many there are.
+	frame.wish:SetText(lines[1] or "")
+	frame.msLine:SetText(lines[2] or "")
+	frame.osLine:SetText(lines[3] or "")
+	frame.info:SetHeight(12 + 15 * #lines)
 	frame.timer:SetShown(current.seconds ~= nil)
 	if current.seconds then
 		frame.timer:SetMinMaxValues(0, current.seconds)
 		frame.timer:SetValue(math.max(0, current.expires - GetTime()))
 	end
+end
+
+local function ordinal(n)
+	local last2, last = n % 100, n % 10
+	if last2 < 11 or last2 > 13 then
+		if last == 1 then return n .. "st" end
+		if last == 2 then return n .. "nd" end
+		if last == 3 then return n .. "rd" end
+	end
+	return n .. "th"
+end
+
+-- "2nd in line" or "3rd in line, tied with 2 (the roll decides)".
+function RollPopup.standingText(kind)
+	local place, level = ns.Rolls.standing(ns.myKey(), current and current.itemID, kind)
+	local text = ("|cffffffff%s in line|r"):format(ordinal(place))
+	if level > 0 then text = text .. (", tied with %d (the roll decides)"):format(level) end
+	return text
 end
 
 ---------------------------------------------------------------------- showing and answering
@@ -443,4 +501,5 @@ ns.on("GROUP_LEFT", function()
 end)
 ns.on("PLUSONE_LEDGER_CHANGED", function() RollPopup.refresh() end)
 ns.on("PLUSONE_RAID_MODE", function() RollPopup.refresh() end)
+ns.on("PLUSONE_WISHLIST", function() RollPopup.refresh() end)
 ns.on("GET_ITEM_INFO_RECEIVED", function() RollPopup.refresh() end)

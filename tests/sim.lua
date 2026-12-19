@@ -3,8 +3,8 @@
 -- Run: lua5.1 tests/sim.lua .
 
 local ADDON_DIR = arg[1] or "."
-local FILES = { "Core.lua", "Guild.lua", "Ledger.lua", "Comm.lua", "Sync.lua", "Raid.lua", "Rolls.lua", "Gargul.lua",
-	"UI.lua", "AddItem.lua", "RollWindow.lua", "RollPopup.lua", "Commands.lua" }
+local FILES = { "Libs/LibStub/LibStub.lua", "Libs/LibDeflate/LibDeflate.lua", "Core.lua", "Guild.lua", "Ledger.lua", "Comm.lua", "Sync.lua", "Raid.lua", "Rolls.lua", "Gargul.lua", "Wishlist.lua", "TMBImport.lua", "LootSession.lua", "Trade.lua",
+	"UI.lua", "AddItem.lua", "RollWindow.lua", "RollPopup.lua", "LootWindow.lua", "Commands.lua" }
 
 ---------------------------------------------------------------- clock & timers
 local clock = 1000
@@ -98,6 +98,11 @@ local function newObject(client, kind)
 	end })
 	function o:SetScript(name, fn) self._scripts[name] = fn end
 	function o:GetScript(name) return self._scripts[name] end
+	function o:SetPoint(point, rel, relPoint, x, y)
+		self._points = self._points or {}
+		self._points[#self._points + 1] = { point, rel, relPoint, x, y }
+	end
+	function o:ClearAllPoints() self._points = {} end
 	function o:HookScript(name, fn) self._scripts[name] = fn end
 	function o:GetName() return self._name end
 	function o:CreateTexture() return newObject(client, "Texture") end
@@ -218,6 +223,9 @@ local function applyTemplate(c, o, template, parent)
 end
 
 ---------------------------------------------------------------- client factory
+local corpses, lastCorpse = {}, 100
+local setMasterLooter
+
 local function newClient(first, last, opts)
 	opts = opts or {}
 	local key = (first .. " " .. last):lower()
@@ -245,6 +253,10 @@ local function newClient(first, last, opts)
 	env.RegionalUniqueNamesEnabled = function() return true end
 	env.UnitName = function(unit)
 		if unit == "player" then return first, last end
+		if unit == "NPC" then
+			if c.tradeWith then return c.tradeWith[1], c.tradeWith[2] end
+			return nil
+		end
 		local i = unit:match("^raid(%d+)$") or unit:match("^party(%d+)$")
 		local g = c.group and groups[c.group]
 		if i and g then
@@ -277,10 +289,12 @@ local function newClient(first, last, opts)
 		GetLootMethod = function()
 			local g = c.group and groups[c.group]
 			if not g or not g.ml then return 3 end
+			local others = 0
 			for i, k in ipairs(g) do
+				if k ~= c.key then others = others + 1 end
 				if k == g.ml then
 					if g.raid then return 2, nil, i end
-					return 2, (k == c.key) and 0 or i, nil
+					return 2, (k == c.key) and 0 or others, nil
 				end
 			end
 			return 3
@@ -362,11 +376,12 @@ local function newClient(first, last, opts)
 		RequestLoadItemDataByID = function() end,
 		GetItemIconByID = function() return 134400 end,
 	}
+	-- A client's timers stop when it logs out, like the game's.
 	env.C_Timer = {
-		After = function(d, fn) schedule(clock + d, fn) end,
+		After = function(d, fn) schedule(clock + d, function(...) if c.online then fn(...) end end) end,
 		NewTicker = function(d, fn)
 			local h = {}
-			local t = schedule(clock + d, fn, d)
+			local t = schedule(clock + d, function(...) if c.online then fn(...) end end, d)
 			function h:Cancel() t.cancelled = true end
 			t.handle = h
 			return h
@@ -377,7 +392,7 @@ local function newClient(first, last, opts)
 		SendAddonMessage = function(p, text, dist, target) return server.send(c, p, text, dist, target) end,
 		InChatMessagingLockdown = function() return c.lockdown end,
 		SendChatMessage = function(msg, dist)
-			assert(dist == "RAID" or dist == "PARTY", "chat to " .. tostring(dist))
+			assert(dist == "RAID" or dist == "PARTY" or dist == "RAID_WARNING", "chat to " .. tostring(dist))
 			assert(#msg <= 255, "chat message too long")
 			c.raidChat[#c.raidChat + 1] = msg
 		end,
@@ -434,6 +449,122 @@ local function newClient(first, last, opts)
 	env.ClearCursor = function() c.cursorItem = nil end
 	c.rolls = {}
 	env.RandomRoll = function(lo, hi) c.rolls[#c.rolls + 1] = lo .. "-" .. hi end
+
+	-- Master loot: corpses[guid] is shared, like the server's. c.looting is the corpse
+	-- whose loot window is open.
+	c.gave = {}
+	local function myGroup() return c.group and groups[c.group] end
+	local function lootItem(slot)
+		local corpse = c.looting and corpses[c.looting]
+		return corpse and corpse.slots[slot], corpse
+	end
+	env.GetLootThreshold = function() local g = myGroup() return g and g.threshold or 2 end
+	env.SetLootThreshold = function(q)
+		local g = myGroup()
+		if g and (g.leader or g[1]) == c.key then g.threshold = q end
+	end
+	env.C_PartyInfo.SetLootMethod = function(method, name)
+		local g = myGroup()
+		if not g or (g.leader or g[1]) ~= c.key then return false end
+		c.setLootMethodCalls = (c.setLootMethodCalls or 0) + 1
+		setMasterLooter(c.group, method == 2 and name and name:lower() or nil)
+		return true
+	end
+	env.GetNumLootItems = function()
+		local corpse = c.looting and corpses[c.looting]
+		return corpse and #corpse.slots or 0
+	end
+	env.GetLootSlotLink = function(slot)
+		local it = lootItem(slot)
+		return it and not it.taken and it.link or nil
+	end
+	env.GetLootSlotInfo = function(slot)
+		local it = lootItem(slot)
+		if not it or it.taken then return nil end
+		return 134400, it.name, 1, nil, it.quality, false
+	end
+	env.GetLootSourceInfo = function() return c.looting, 1 end
+	env.GetMasterLootCandidate = function(slot, i)
+		local g = myGroup()
+		local it, corpse = lootItem(slot)
+		if not g or not it or it.taken then return nil end
+		local k = g[i]
+		if not k or (clients[k] and clients[k].notCandidate) then return nil end
+		local m = roster[k]
+		if not m then return nil end
+		if corpse.firstNames then return m.first end
+		return m.first .. "-" .. m.last
+	end
+	env.GiveMasterLoot = function(slot, i)
+		local g = myGroup()
+		local it = lootItem(slot)
+		c.gave[#c.gave + 1] = { slot = slot, i = i }
+		if not g or not it or it.taken then return end
+		if c.nextLootError then
+			local err = c.nextLootError
+			c.nextLootError = nil
+			c.fire("UI_ERROR_MESSAGE", 0, err)
+			return
+		end
+		if c.silentLootFailure then c.silentLootFailure = nil return end
+		local k = g[i]
+		it.taken = k
+		local r = clients[k]
+		if r then
+			for b = 1, 16 do if not r.bag[b] then r.bag[b] = it.id break end end
+		end
+		if not c.slowLootEvents then c.fire("LOOT_SLOT_CLEARED", slot) end
+		local m = roster[k]
+		if c.noLootMessage then return end
+		for _, gk in ipairs(g) do
+			local o = clients[gk]
+			if o and o.online and o.group == c.group then
+				o.fire("CHAT_MSG_LOOT", gk == k and ("You receive loot: " .. it.link .. ".")
+					or (m.first .. " " .. m.last .. " receives loot: " .. it.link .. "."))
+			end
+		end
+	end
+	function c.openLoot(guid)
+		c.looting = guid
+		c.fire("LOOT_READY", false)
+		c.fire("LOOT_OPENED", false, false)
+	end
+	function c.closeLoot()
+		c.looting = nil
+		c.fire("LOOT_CLOSED")
+	end
+	env.LOOT_ITEM = "%s receives loot: %s."
+	env.LOOT_ITEM_SELF = "You receive loot: %s."
+	env.ERR_LOOT_MASTER_INV_FULL = "That player's inventory is full"
+	env.ERR_LOOT_TOO_FAR = "You are too far away to loot that corpse."
+	env.ERR_LOOT_PLAYER_NOT_FOUND = "Player not found"
+	env.UnitIsGroupAssistant = function() return false end
+	env.StaticPopup_Hide = function() end
+
+	-- Bags (bag 0 only) and the trade window.
+	c.bag, c.tradeItems = {}, {}
+	env.C_Container = {
+		GetContainerNumFreeSlots = function(bag) return bag == 0 and 10 or 0 end,
+		GetContainerNumSlots = function(bag) return bag == 0 and 16 or 0 end,
+		GetContainerItemID = function(bag, slot) return bag == 0 and c.bag[slot] or nil end,
+		GetContainerItemInfo = function(bag, slot)
+			local id = bag == 0 and c.bag[slot]
+			return id and { itemID = id, isBound = true } or nil
+		end,
+		UseContainerItem = function(bag, slot)
+			if bag == 0 and c.bag[slot] and env.TradeFrame:IsShown() then
+				c.tradeItems[#c.tradeItems + 1] = ("|cnIQ4:|Hitem:%d::::|h[Item %d]|h|r"):format(c.bag[slot], c.bag[slot])
+				c.bag[slot] = nil
+				c.fire("TRADE_PLAYER_ITEM_CHANGED")
+			end
+		end,
+	}
+	env.TradeFrame = newObject(c, "Frame")
+	env.TradeFrame._shown = false
+	env.GetTradePlayerItemLink = function(i) return c.tradeItems[i] end
+	env.ERR_TRADE_COMPLETE = "Trade complete."
+	env.CheckInteractDistance = function() return true end
+	env.InitiateTrade = function(unit) c.tradeAsked = unit end
 	env.Gargul = opts.gargul and {
 		Events = {
 			listeners = {},
@@ -537,7 +668,7 @@ local function makeGroup(id, keys, raid, leader)
 	for _, k in ipairs(keys) do if clients[k] and clients[k].online then clients[k].fire("GROUP_ROSTER_UPDATE") end end
 end
 
-local function setMasterLooter(id, key)
+setMasterLooter = function(id, key)
 	groups[id].ml = key
 	for _, k in ipairs(groups[id]) do
 		local c = clients[k]
@@ -1398,7 +1529,7 @@ do
 	local main = ofi.env.PlusOneFrame
 	if not main:IsShown() then po("") end
 	check(main:IsShown(), "window open")
-	check(#rawget(main, "Tabs") == 4, "four tabs along the bottom")
+	check(#rawget(main, "Tabs") == 5, "five tabs along the bottom")
 	ofi.ns.UI.selectTab("standings")
 	ofi.ns.UI.state.filter = "guild"
 	ofi.ns.UI.refresh()
@@ -1441,10 +1572,10 @@ do
 	-- Settings and Export are only for those who can change +1s.
 	local function tab(c, i) return rawget(c.env.PlusOneFrame, "Tabs")[i] end
 	ofi.ns.UI.refresh()
-	check(tab(ofi, 4):IsShown(), "officers see the Settings tab")
+	check(tab(ofi, 5):IsShown(), "officers see the Settings tab")
 	eq(ofi.ns.UI.state.tab, "settings", "and can open it")
 	mem.ns.UI.selectTab("settings")
-	check(not tab(mem, 4):IsShown(), "members don't see the Settings tab")
+	check(not tab(mem, 5):IsShown(), "members don't see the Settings tab")
 	eq(mem.ns.UI.state.tab, "standings", "and can't open it")
 	for _, t in ipairs({ "loot", "history" }) do
 		ofi.ns.UI.selectTab(t)
@@ -1470,14 +1601,14 @@ do
 		msMin = saved.msMin, msMax = saved.msMax, osMin = saved.osMin, osMax = saved.osMax })
 	advance(5)
 	mem.ns.UI.refresh()
-	check(tab(mem, 4):IsShown(), "a raid leader on the Also allowed list sees Settings")
+	check(tab(mem, 5):IsShown(), "a raid leader on the Also allowed list sees Settings")
 	eq(exportShown(mem), 1, "and Export (on the History tab)")
 	trusted["mem ber"] = nil
 	ofi.ns.Actions.saveConfig({ rank = saved.rank, trusted = trusted, quality = saved.quality,
 		msMin = saved.msMin, msMax = saved.msMax, osMin = saved.osMin, osMax = saved.osMax })
 	advance(5)
 	mem.ns.UI.refresh()
-	check(not tab(mem, 4):IsShown(), "taken off the list: Settings hidden again")
+	check(not tab(mem, 5):IsShown(), "taken off the list: Settings hidden again")
 end
 
 print("-- roll buttons for raiders")
@@ -1603,6 +1734,684 @@ do
 	check(not up(rai), "no buttons in someone else's guild's raid")
 	disband("pugR")
 	disband("raidR")
+	advance(2)
+end
+
+print("-- TMB wishlists")
+do
+	if not rai.online then
+		local db = rai.env.PlusOneDB
+		clients["rai der"] = nil
+		rai = newClient("Rai", "Der", { db = db })
+	end
+	rosterChanged()
+	advance(60)
+	local everyone = { boa, ofi, rai, mem, so }
+	local G = ofi.env.Gargul
+	local function link(id, name) return ("|cnIQ4:|Hitem:%d::::|h[%s]|h|r"):format(id, name) end
+	local function tmb(items, at)
+		return { MetaData = { importedAt = at or ofi.env.GetServerTime() }, Items = items }
+	end
+	local LIST = {
+		["30001"] = {
+			{ character = "rai-der", prio = 2, type = 2 },
+			{ character = "mem-ber", prio = 1, type = 2 },
+			{ character = "boa-woa", prio = 3, type = 2 },
+		},
+		["30002"] = {
+			{ character = "rai-der", prio = 1, type = 2 },
+			{ character = "boa-woa(OS)", prio = 1, type = 2 },
+			{ character = "ofi-cer", prio = 1, type = 1 },
+		},
+		["30004"] = {
+			{ character = "boa-woa", prio = 1, type = 2 },
+			{ character = "ofi-cer", prio = 1, type = 2 },
+		},
+	}
+	check(not rai.ns.Wishlist.available(), "no wishlists until TMB is imported")
+
+	-- A member with Gargul can't share them.
+	mem.env.Gargul.DB = { TMB = tmb(LIST) }
+	mem.gargul("GL.TMB_IMPORTED")
+	advance(5)
+	check(not rai.ns.Wishlist.available(), "a member's TMB import in Gargul isn't shared")
+	mem.env.SlashCmdList.PLUSONE("wishlist update")
+	check(printedContains(mem, "Only those who can change +1s can share wishlists"), "and /po wishlist update says why")
+
+	-- The loot master imports TMB in Gargul: PlusOne shares it with the guild.
+	G.DB = { TMB = tmb(LIST) }
+	ofi.gargul("GL.TMB_IMPORTED")
+	advance(30)
+	local all = true
+	for _, c in ipairs(everyone) do all = all and c.ns.Wishlist.available() end
+	check(all, "importing TMB in Gargul shares the wishlists with everyone online")
+	local info = rai.ns.Wishlist.info()
+	eq(info.entries, 6, "only wishlist entries: officer prio and off-spec wishes are left out")
+	eq(info.minRank, 2, "Raider and above get priority by default")
+	eq(info.by, "ofi cer", "shared by the loot master")
+
+	-- Who is next in line.
+	eq(rai.ns.Wishlist.place("rai der", 30001), 1, "Rai has it #2 on her list, Boa #3: Rai is next")
+	eq(rai.ns.Wishlist.place("boa woa", 30001), 2, "then Boa")
+	eq(rai.ns.Wishlist.place("mem ber", 30001), nil, "a Member's wish gives no priority, even at #1")
+	eq(mem.ns.Wishlist.order("rai der", 30002), 1, "everyone sees the same list")
+	eq(rai.ns.Wishlist.place("boa woa", 30002), nil, "an off-spec wish doesn't count")
+
+	-- The roll window ranks wishlisters first.
+	makeGroup("raidW", { "ofi cer", "boa woa", "rai der", "mem ber" }, true, "ofi cer")
+	setMasterLooter("raidW", "ofi cer")
+	advance(5)
+	ofi.ns.Raid.choose(true)
+	advance(2)
+	local R = ofi.ns.Rolls
+	R.start(link(30001, "Cloak of Tests"), "test")
+	R.add("Mem Ber", 99, 1, 100)
+	R.add("Boa Woa", 40, 1, 100)
+	R.add("Rai Der", 10, 1, 100)
+	local list = R.ranked()
+	eq(list[1].key, "rai der", "the best wishlist place wins, whatever the roll")
+	eq(list[2].key, "boa woa", "the next wishlister after")
+	eq(list[3].key, "mem ber", "then everyone else, by +1s and roll")
+	eq(list[1].wishOrder, 2, "with their place on their list")
+	ofi.ns.RollWindow.postRanking()
+	check((ofi.raidChat[#ofi.raidChat] or ""):find("Rai Der 10 MS list #2", 1, true) ~= nil, "Post to raid shows the wishlist place")
+	R.stop()
+
+	-- Same place on their lists: fewer MS +1s, then the roll.
+	R.start(link(30004, "Ring of Ties"), "test")
+	R.add("Boa Woa", 20, 1, 100)
+	R.add("Ofi Cer", 70, 1, 100)
+	list = R.ranked()
+	local bms, oms = counts(ofi, "Boa Woa"), counts(ofi, "Ofi Cer")
+	local want = (bms < oms and "boa woa") or (oms < bms and "ofi cer") or "ofi cer"
+	eq(list[1].key, want, "both #1 on their lists: fewer MS +1s first, then the higher roll")
+	R.stop()
+	-- And in line on the Wishlists tab and tooltips: whoever has fewer MS +1s.
+	local b, o = counts(rai, "Boa Woa"), counts(rai, "Ofi Cer")
+	local fewer = b < o and "boa woa" or "ofi cer"
+	local more = fewer == "boa woa" and "ofi cer" or "boa woa"
+	eq(rai.ns.Wishlist.place(fewer, 30004), 1, "same list place: fewer MS +1s is next in line")
+	eq(rai.ns.Wishlist.place(more, 30004), 2, "then the other")
+	-- Off spec and raids that don't count +1s ignore wishlists.
+	R.start(link(30002, "Band of Tests"), "test")
+	R.add("Rai Der", 95, 1, 99)
+	R.add("Mem Ber", 5, 1, 100)
+	list = R.ranked()
+	eq(list[1].key, "mem ber", "an OS roll gets no wishlist priority")
+	eq(list[2].wishOrder, nil, "and isn't marked")
+	R.stop()
+	ofi.ns.Raid.choose(false)
+	advance(2)
+	R.start(link(30001, "Cloak of Tests"), "test")
+	R.add("Mem Ber", 99, 1, 100)
+	R.add("Rai Der", 10, 1, 100)
+	eq(R.ranked()[1].key, "mem ber", "a raid without +1s ranks by roll only")
+	R.stop()
+	ofi.ns.Raid.choose(true)
+	advance(2)
+
+	-- The roll buttons tell you your place.
+	ofi.fire("CHAT_MSG_RAID_WARNING", "x", "Ofi Cer")
+	rai.fire("CHAT_MSG_RAID_WARNING", "You have 30 seconds to roll on " .. link(30001, "Cloak of Tests"), "Ofi Cer")
+	check(rai.env.PlusOneRollPopup and rai.env.PlusOneRollPopup.wish:GetText():find("On your wishlist: #", 1, true) ~= nil,
+		"the roll buttons say it's on your wishlist")
+	check(rai.env.PlusOneRollPopup.msLine:GetText():find("1st in line", 1, true) ~= nil,
+		"and that puts you 1st in line for main spec")
+	rai.ns.RollPopup.close()
+
+	-- Tooltips list who is next.
+	local lines = {}
+	local fakeTip = {
+		AddLine = function(_, t) lines[#lines + 1] = t end,
+		AddDoubleLine = function(_, l, r) lines[#lines + 1] = l .. " | " .. r end,
+	}
+	mem.ns.Wishlist.tooltipLines(fakeTip, 30001)
+	local text = table.concat(lines, "\n")
+	check(text:find("PlusOne wishlist", 1, true) ~= nil and text:find("1. ", 1, true) ~= nil
+		and text:find("#2 on their list", 1, true) ~= nil, "item tooltips list who is next and their list place")
+	check(text:find("Mem", 1, true) == nil, "people without priority aren't listed there")
+	lines = {}
+	mem.ns.Wishlist.tooltipLines(fakeTip, 99999)
+	eq(#lines, 0, "items nobody wants get no extra lines")
+
+	-- Receiving the item crosses it off.
+	ofi.ns.Actions.addItem("Rai Der", 30001, "M", true)
+	advance(5)
+	eq(boa.ns.Wishlist.place("rai der", 30001), nil, "once Rai receives it, she's off that item's list")
+	eq(boa.ns.Wishlist.place("boa woa", 30001), 1, "and Boa is next")
+	local awarded
+	for _, e in ipairs(ofi.ns.Ledger.loot("rai der")) do if e.i == 30001 then awarded = e.id end end
+	ofi.ns.Actions.undo(awarded)
+	advance(5)
+	eq(boa.ns.Wishlist.place("rai der", 30001), 1, "undoing the award puts her back")
+
+	-- Officers choose which ranks get priority.
+	ofi.ns.Wishlist.setMinRank(3)
+	advance(30)
+	eq(rai.ns.Wishlist.minRank(), 3, "changing the ranks reaches everyone")
+	eq(rai.ns.Wishlist.place("mem ber", 30001), 1, "Members now count: Mem's #1 goes first")
+	ofi.ns.Wishlist.setMinRank(2)
+	advance(30)
+	check(not mem.ns.Wishlist.setMinRank(nil), "members can't change it")
+
+	-- The Wishlists tab.
+	mem.ns.UI.showWishlists("")
+	local items = mem.ns.UI.wishItems()
+	check(#items == 5, ("the Wishlists tab lists every wish still in line (%d)"):format(#items))
+	mem.ns.UI.state.wishShowAll = true
+	eq(#mem.ns.UI.wishItems(), 6, "Show received adds the rest")
+	mem.ns.UI.state.wishShowAll = false
+	mem.env.SlashCmdList.PLUSONE("wishlist Rai")
+	items = mem.ns.UI.wishItems()
+	local onlyRai = #items > 0
+	for _, x in ipairs(items) do onlyRai = onlyRai and x.key == "rai der" end
+	check(onlyRai, "/po wishlist Rai shows Rai's wishlist")
+	mem.ns.UI.showWishlists("")
+	local function updateShown(c)
+		for _, f in ipairs(c.frames) do
+			if f._text == "From Gargul" and f:IsShown() then return true end
+		end
+		return false
+	end
+	ofi.ns.UI.showWishlists("")
+	check(updateShown(ofi), "officers with Gargul get From Gargul")
+	check(not updateShown(mem), "members don't")
+	mem.env.SlashCmdList.PLUSONE("status")
+	check(printedContains(mem, "Wishlists: 6 entries from 4 players"), "/po status mentions the wishlists")
+
+	-- Someone who was offline catches up when they log in.
+	local soDB = so.env.PlusOneDB
+	logout(so)
+	advance(5)
+	LIST["30005"] = { { character = "so-cial", prio = 1, type = 2 }, { character = "rai-der", prio = 3, type = 2 } }
+	G.DB = { TMB = tmb(LIST) }
+	ofi.env.SlashCmdList.PLUSONE("wishlist update")
+	advance(30)
+	eq(rai.ns.Wishlist.info().entries, 8, "/po wishlist update shares a new import")
+	so = newClient("So", "Cial", { db = soDB })
+	advance(60)
+	eq(so.ns.Wishlist.info() and so.ns.Wishlist.info().entries, 8, "logging in later catches up on the newest wishlists")
+	ofi.env.SlashCmdList.PLUSONE("wishlist update")
+	check(printedContains(ofi, "already up to date"), "updating again with nothing new changes nothing")
+
+	-- Someone else's raid shared their TMB data through Gargul.
+	G.DB = { TMB = tmb({ ["30001"] = {
+		{ character = "stran-ger", prio = 1, type = 2 }, { character = "oth-er", prio = 1, type = 2 },
+		{ character = "rai-der", prio = 5, type = 2 },
+	} }) }
+	ofi.ns.Wishlist.updateFromGargul()
+	advance(30)
+	check(printedContains(ofi, "Only 1 of the 3 players in the TMB data are in your guild"), "another guild's list isn't shared")
+	eq(rai.ns.Wishlist.info().entries, 8, "and the guild keeps its own")
+
+	-- Lists from someone who can't change +1s are ignored.
+	local fake = "rai der|" .. mem.ns.base36(30001) .. "=1.1"
+	local h = mem.ns.base36(mem.ns.hash(fake))
+	mem.ns.Sync.send("L", table.concat({ mem.ns.base36(mem.env.GetServerTime() + 100), "mem ber", "", h, fake }, "~"), "GUILD")
+	advance(10)
+	eq(rai.ns.Wishlist.info().entries, 8, "a member can't push their own wishlists")
+
+	-- Room for a whole raid's lists in one message.
+	local big = {}
+	for item = 1, 40 do
+		big[19000 + item * 7] = {}
+		for p = 1, 30 do table.insert(big[19000 + item * 7], { key = ("player%02d long"):format(p), order = (p + item) % 25 + 1 }) end
+	end
+	local body = ofi.ns.Wishlist.encode(big)
+	check(#body < 150 * 220 - 200, ("1200 wishes fit in one message (%d bytes)"):format(#body))
+	local back, n = ofi.ns.Wishlist.decode(body)
+	eq(n, 1200, "and decode back the same")
+	eq(back[19007][1].order, 1, "in list order")
+
+	disband("raidW")
+	advance(2)
+end
+
+print("-- loot sessions")
+do
+	-- A corpse with items: { itemID, name, quality }.
+	local function corpse(list, opts)
+		lastCorpse = lastCorpse + 1
+		local guid = "Creature-0-0-0-0-" .. lastCorpse
+		local x = { slots = {} }
+		for i, it in ipairs(list) do
+			local q = it[3] or 4
+			x.slots[i] = { id = it[1], name = it[2], quality = q,
+				link = ("|cnIQ%d:|Hitem:%d::::|h[%s]|h|r"):format(q, it[1], it[2]) }
+		end
+		for k, v in pairs(opts or {}) do x[k] = v end
+		corpses[guid] = x
+		return guid
+	end
+	local function entryOf(itemID)
+		local found
+		for _, e in ipairs(ofi.ns.Session.items()) do if e.itemID == itemID then found = e end end
+		return found
+	end
+	local function has(c, itemID)
+		for _, id in pairs(c.bag) do if id == itemID then return true end end
+		return false
+	end
+	local function logged(c, key, itemID)
+		for _, x in ipairs(c.ns.Ledger.loot(key)) do if x.i == itemID then return x end end
+		return nil
+	end
+	local function lastRaid(text) return (ofi.raidChat[#ofi.raidChat] or ""):find(text, 1, true) ~= nil end
+	local function clickText(c, text)
+		for _, f in ipairs(c.frames) do
+			if f._text == text and f:IsShown() and f._scripts.OnClick then f._scripts.OnClick(f) return true end
+		end
+		return false
+	end
+	if not rai.online then
+		local db = rai.env.PlusOneDB
+		clients["rai der"] = nil
+		rai = newClient("Rai", "Der", { db = db })
+		advance(30)
+	end
+
+	-- Guild groups only.
+	makeGroup("pugL", { "ofi cer", "out sider" }, true, "ofi cer")
+	advance(2)
+	ofi.ns.Session.start()
+	check(printedContains(ofi, "Loot sessions are for guild groups only"), "no loot session with pugs in the group")
+	check(not ofi.ns.Session.active(), "(none started)")
+	disband("pugL")
+	advance(2)
+
+	local raiders = { boa, rai, mem, so }
+	makeGroup("raidL", { "ofi cer", "boa woa", "rai der", "mem ber", "so cial" }, true, "ofi cer")
+	advance(5)
+	ofi.ns.Raid.choose(true)
+	advance(2)
+	boa.ns.Session.start()
+	check(printedContains(boa, "Ask the group leader to set it"), "without master loot, only the leader can start one")
+	check(not boa.ns.Session.active(), "(boa didn't)")
+	mem.ns.Session.start()
+	check(printedContains(mem, "Only those who can change +1s can run a loot session"), "and only someone who can change +1s")
+	mem.ns.Sync.send("S", "fakeid~mem ber~~2", "RAID")
+	advance(2)
+	check(not rai.ns.Session.active(), "a member's session is ignored")
+
+	-- The leader starts one: PlusOne makes them the master looter.
+	ofi.ns.Session.start("so cial")
+	check(not ofi.ns.Session.active(), "(it switches to master loot first)")
+	advance(3)
+	check(ofi.ns.Raid.isMasterLooter(), "the leader becomes the master looter")
+	eq(groups.raidL.threshold, nil, "the loot threshold is left alone")
+	check(ofi.ns.Session.isLootMaster(), "and the session starts")
+	advance(3)
+	local everyone = true
+	for _, c in ipairs(raiders) do everyone = everyone and c.ns.Session.active() and c.ns.Session.info().ml == "ofi cer" end
+	check(everyone, "everyone's PlusOne knows about it")
+	check(printedContains(rai, "Ofi Cer started a loot session"), "and tells them how to roll")
+	eq(rai.ns.Session.disenchanter(), "so cial", "everyone knows the disenchanter")
+	mem.ns.Sync.send("S", "fakeid~mem ber~~2", "RAID")
+	advance(2)
+	eq(rai.ns.Session.info().ml, "ofi cer", "a member's fake session doesn't replace the real one")
+
+	-- Trash dies. Looting the corpse puts everything the game master-loots on the list.
+	local trash = corpse({ { 31001, "Cloak of Sessions" }, { 31009, "Green Thing", 2 }, { 31002, "Ring of Dust", 3 },
+		{ 31008, "Grey Thing", 0 } })
+	ofi.openLoot(trash)
+	advance(1)
+	local cloak, ring, green = entryOf(31001), entryOf(31002), entryOf(31009)
+	check(cloak ~= nil and cloak.state == "corpse", "an epic goes on the list")
+	check(ring ~= nil and green ~= nil, "and so do rares and uncommons")
+	check(entryOf(31008) == nil, "but not what's under the loot threshold")
+	check(ofi.env.PlusOneLootFrame and ofi.env.PlusOneLootFrame:IsShown(), "the loot window opens by itself")
+	ofi.closeLoot()
+	ofi.openLoot(trash)
+	eq(#ofi.ns.Session.items(), 3, "looting the corpse again doesn't add them twice")
+	check(not mem.env.PlusOneLootFrame or not mem.env.PlusOneLootFrame:IsShown(), "raiders don't get the loot window")
+
+	-- Roll it off.
+	ofi.ns.Session.roll(cloak)
+	check(lastRaid("You have 20 seconds to roll on"), "rolls open with a raid warning and a timer")
+	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[#ofi.raidChat], "Ofi Cer") end
+	check(mem.env.PlusOneRollPopup and mem.env.PlusOneRollPopup:IsShown(), "raiders get the roll buttons, even with Gargul installed")
+	local pop = rai.env.PlusOneRollPopup
+	check(pop.msLine:GetText():find("in line", 1, true) ~= nil, "the roll buttons say where you stand for main spec")
+	check(pop.osLine:GetText():find("Off spec", 1, true) ~= nil, "and for off spec")
+	rai.env.PlusOneRollPopup.ms:Click()
+	boa.env.PlusOneRollPopup.os:Click()
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 55 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 90 (1-99)")
+	advance(21)
+	check(lastRaid("Stop your rolls!"), "and close with Stop your rolls!")
+	eq(cloak.state, "rolled", "the item is rolled")
+	local ms0 = counts(ofi, "Rai Der")
+	check(clickText(ofi, "Award"), "the roll window has Award")
+	advance(1)
+	check(has(rai, 31001), "Award gives it to the winner straight from the corpse")
+	eq(ofi.gave[#ofi.gave] and ofi.gave[#ofi.gave].i, 3, "(to the right player)")
+	eq(counts(ofi, "Rai Der"), ms0 + 1, "with an MS +1")
+	check(logged(ofi, "rai der", 31001) ~= nil, "and in the loot log")
+	check(lastRaid("goes to Rai Der (MS +1)"), "the raid is told")
+	eq(cloak.state, "given", "it's done")
+
+	-- Nobody wants it: the disenchanter, from the same window.
+	ofi.ns.Session.roll(ring)
+	advance(21)
+	local deMS, deOS = counts(ofi, "So Cial")
+	check(clickText(ofi, "Disenchant"), "the roll window has Disenchant")
+	advance(1)
+	check(has(so, 31002), "it goes to the disenchanter")
+	local m2, o2 = counts(ofi, "So Cial")
+	check(m2 == deMS and o2 == deOS, "without a +1")
+	local de = logged(ofi, "so cial", 31002)
+	check(de ~= nil and ofi.ns.Ledger.isDisenchant(de), "logged as disenchanted")
+	advance(5)
+	local deOnRai = logged(rai, "so cial", 31002)
+	check(deOnRai ~= nil and rai.ns.Ledger.isDisenchant(deOnRai), "everyone's loot log shows it as disenchanted")
+
+	-- Straight to the disenchanter from the loot window, without a roll.
+	local deRow
+	for _, r in ipairs(ofi.ns.LootWindow.rows()) do if r.kind == "item" and r.e == green then deRow = r end end
+	check(deRow ~= nil, "the loot window lists the item")
+	ofi.ns.Session.give(green, "so cial", nil, false, "de")
+	advance(1)
+	check(has(so, 31009) and green.state == "disenchanted", "DE without rolling")
+
+	-- Bags full: nothing is logged and the item stays.
+	local boss = corpse({ { 31007, "Bracers of Silence" }, { 31003, "Belt of Waiting" } }, { firstNames = true })
+	ofi.openLoot(boss)
+	local bracers, belt = entryOf(31007), entryOf(31003)
+	local boaMS = counts(ofi, "Boa Woa")
+	ofi.nextLootError = ofi.env.ERR_LOOT_MASTER_INV_FULL
+	ofi.ns.Session.give(bracers, "boa woa", "M", true, "pick")
+	advance(2)
+	check(not has(boa, 31007), "bags full: it stays on the corpse")
+	eq(counts(ofi, "Boa Woa"), boaMS, "and no +1 is logged")
+	check(printedContains(ofi, "Boa Woa's bags are full"), "the master looter is told why")
+	check(not bracers.done and bracers.state ~= "giving", "it can be handed out again")
+	ofi.silentLootFailure = true
+	ofi.ns.Session.give(bracers, "boa woa", "M", true, "pick")
+	advance(2)
+	check(printedContains(ofi, "The game didn't hand it out"), "a hand-out that doesn't go through is noticed")
+	eq(counts(ofi, "Boa Woa"), boaMS, "(still no +1)")
+	ofi.ns.Session.give(bracers, "boa woa", "M", true, "pick")
+	advance(1)
+	check(has(boa, 31007), "the game naming players by first name only still finds the right one")
+	eq(counts(ofi, "Boa Woa"), boaMS + 1, "logged once it's handed out")
+
+	-- Someone the game won't give loot to.
+	mem.notCandidate = true
+	ofi.ns.Session.give(belt, "mem ber", "M", true, "pick")
+	advance(1)
+	check(printedContains(ofi, "can't take"), "someone who can't take loot from the corpse doesn't get it")
+	check(not belt.done and not has(mem, 31003), "(it stays)")
+	mem.notCandidate = false
+
+	-- The loot window closed: the award waits for the corpse.
+	ofi.closeLoot()
+	local memMS0 = counts(ofi, "Mem Ber")
+	ofi.ns.Session.give(belt, "mem ber", "M", true, "pick")
+	eq(belt.state, "waiting", "with the corpse closed the award waits")
+	check(printedContains(ofi, "Open the loot on the corpse again"), "and the master looter is told to open it")
+	eq(counts(ofi, "Mem Ber"), memMS0, "nothing logged yet")
+	ofi.openLoot(boss)
+	advance(1)
+	check(has(mem, 31003), "opening the corpse hands it out")
+	eq(counts(ofi, "Mem Ber"), memMS0 + 1, "and logs it")
+
+	-- The slot clears late (or not at all): the loot message is enough.
+	local boss2 = corpse({ { 31004, "Helm of Greed" }, { 31005, "Boots of Elsewhere" }, { 31006, "Gloves of Later" } })
+	ofi.openLoot(boss2)
+	ofi.slowLootEvents = true
+	local raiMS0 = counts(ofi, "Rai Der")
+	ofi.ns.Session.give(entryOf(31006), "rai der", "M", true, "pick")
+	ofi.slowLootEvents = false
+	check(entryOf(31006).state == "given" and counts(ofi, "Rai Der") == raiMS0 + 1, "the loot message confirms a hand-out")
+
+	-- The master looter takes one, and awards it later by trade.
+	local helm = entryOf(31004)
+	local ofiMS, ofiOS = counts(ofi, "Ofi Cer")
+	ofi.ns.Session.keep(helm)
+	advance(1)
+	check(has(ofi, 31004) and helm.state == "kept", "the master looter can take an item themselves")
+	local ofiMS2, ofiOS2 = counts(ofi, "Ofi Cer")
+	check(ofiMS2 == ofiMS and ofiOS2 == ofiOS and not logged(ofi, "ofi cer", 31004), "(not logged)")
+	ofi.closeLoot()
+	local raiMS1 = counts(ofi, "Rai Der")
+	ofi.ns.Session.roll(helm)
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 30 (1-100)")
+	advance(21)
+	check(clickText(ofi, "Award"), "it can be rolled and awarded later")
+	local queued
+	for _, t in ipairs(ofi.ns.Trade.pending()) do if t.itemID == 31004 and t.to == "rai der" then queued = t end end
+	check(queued ~= nil, "awarding it puts it on the trade list")
+	eq(counts(ofi, "Rai Der"), raiMS1 + 1, "with the +1")
+	ofi.tradeWith = { "Rai", "Der" }
+	ofi.env.TradeFrame:Show()
+	ofi.fire("TRADE_SHOW")
+	advance(1)
+	check(ofi.tradeItems[1] ~= nil and ofi.tradeItems[1]:find("item:31004", 1, true) ~= nil, "opening a trade with the winner puts the item in")
+	ofi.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	eq(#ofi.ns.Trade.pending(), 0, "once traded, it's off the list")
+	check(printedContains(ofi, "Traded"), "and the loot master is told")
+	ofi.env.TradeFrame:Hide()
+	ofi.tradeWith, ofi.tradeItems = nil, {}
+
+	-- The loot window closes before the game says whether it went through.
+	local boss4 = corpse({ { 31012, "Wand of Doubt" }, { 31013, "Orb of Leftovers" } })
+	ofi.openLoot(boss4)
+	local wand = entryOf(31012)
+	local soMS0 = counts(ofi, "So Cial")
+	ofi.slowLootEvents, ofi.noLootMessage = true, true
+	ofi.ns.Session.give(wand, "so cial", "M", true, "pick")
+	ofi.closeLoot()
+	ofi.slowLootEvents, ofi.noLootMessage = false, false
+	advance(2)
+	eq(wand.state, "waiting", "not knowing yet, the item waits")
+	ofi.ns.Session.give(wand, "mem ber", "M", true, "pick")
+	check(printedContains(ofi, "isn't sure"), "and can't be given to someone else meanwhile")
+	ofi.openLoot(boss4)
+	advance(1)
+	eq(wand.state, "given", "looting the corpse again shows it went through")
+	eq(counts(ofi, "So Cial"), soMS0 + 1, "logged for the right player, once")
+	check(has(so, 31012) and not has(mem, 31012), "(So Cial has it)")
+	-- The corpse's last item: a late loot message settles it.
+	local orb = entryOf(31013)
+	ofi.slowLootEvents, ofi.noLootMessage = true, true
+	ofi.ns.Session.give(orb, "so cial", "M", false, "pick")
+	ofi.closeLoot()
+	ofi.slowLootEvents, ofi.noLootMessage = false, false
+	advance(2)
+	check(ofi.ns.Session.unsure(orb), "(unsure)")
+	ofi.fire("CHAT_MSG_LOOT", "So Cial receives loot: " .. orb.link .. ".")
+	eq(orb.state, "given", "a late loot message settles it")
+	-- No message at all: the master looter says.
+	local boss5 = corpse({ { 31014, "Shard of Silence" } })
+	ofi.openLoot(boss5)
+	local shard = entryOf(31014)
+	ofi.slowLootEvents, ofi.noLootMessage = true, true
+	ofi.ns.Session.give(shard, "mem ber", "M", true, "pick")
+	ofi.closeLoot()
+	ofi.slowLootEvents, ofi.noLootMessage = false, false
+	advance(2)
+	local memBefore = counts(ofi, "Mem Ber")
+	ofi.ns.Session.confirm(shard, true)
+	eq(shard.state, "given", "otherwise the master looter can say it went through")
+	eq(counts(ofi, "Mem Ber"), memBefore + 1, "and it's logged")
+
+	-- Handed out from the game's own loot window instead.
+	ofi.openLoot(boss2)
+	local boots = entryOf(31005)
+	local raiBefore2 = counts(ofi, "Rai Der")
+	ofi.env.GiveMasterLoot(boots.slot, 3)
+	advance(1)
+	eq(boots.state, "gone", "an item handed out without PlusOne is noticed")
+	eq(counts(ofi, "Rai Der"), raiBefore2, "and not logged")
+	check(printedContains(ofi, "handed out without PlusOne"), "the master looter is told")
+	ofi.closeLoot()
+
+	-- The master looter reloads in the middle of a session.
+	local boss3 = corpse({ { 31011, "Cape of Reloads" } })
+	ofi.openLoot(boss3)
+	ofi.closeLoot()
+	local ofiSaved = ofi.env.PlusOneDB
+	logout(ofi)
+	ofi = newClient("Ofi", "Cer", { db = ofiSaved, gargul = true, realmSuffix = "Normal" })
+	ofi.group = "raidL"
+	advance(30)
+	check(ofi.ns.Session.isLootMaster(), "after a reload the master looter's session is still running")
+	local cape = entryOf(31011)
+	check(cape ~= nil and cape.state == "corpse", "with its list")
+	ofi.openLoot(boss3)
+	ofi.ns.Session.give(entryOf(31011), "boa woa", "M", false, "pick")
+	advance(1)
+	check(has(boa, 31011), "and it can still hand items out")
+	ofi.closeLoot()
+
+	-- A raider reloads.
+	local raiSaved = rai.env.PlusOneDB
+	logout(rai)
+	rai = newClient("Rai", "Der", { db = raiSaved })
+	rai.group = "raidL"
+	advance(30)
+	check(rai.ns.Session.active() and rai.ns.Session.info().ml == "ofi cer", "after a reload you're back in the session")
+
+	-- Someone else becomes the master looter: the session ends.
+	setMasterLooter("raidL", "boa woa")
+	advance(3)
+	check(not ofi.ns.Session.active(), "the session ends when you're not the master looter any more")
+	check(printedContains(ofi, "not the master looter any more"), "with a message")
+	check(not rai.ns.Session.active(), "for everyone")
+
+	-- Ending a session reaches everyone.
+	setMasterLooter("raidL", "ofi cer")
+	advance(2)
+	ofi.ns.Session.start()
+	advance(3)
+	check(boa.ns.Session.active(), "(a new one)")
+	ofi.ns.Session.stop()
+	advance(3)
+	check(not boa.ns.Session.active(), "ending the session reaches everyone")
+	check(printedContains(boa, "Ofi Cer ended the loot session"), "with a message")
+
+	ofi.ns.LootWindow.hide()
+	disband("raidL")
+	advance(2)
+end
+
+print("-- TMB import")
+do
+	local JSON = '{"wishlists":{"30001":["rai-der|1|2|0","boa-woa|2|2|0","mem-ber(OS)|1|2|0","ofi-cer|1|1|0"],"30002":["boa-woa|1|2|0","stran-ger|1|2|0"]},"groups":{"0":"Main"},"notes":{}}'
+	local PACKED = "eJw9jkEKwyAURO8yqxYUvnbnHUoXXZYsTGsSofEXtWQRvXuJNFnOMO8xKxafprdPOcGsuBCRgnkgWi9fLhZVdCEI9Gzlwrbof57dLHsXT7f7+djw4OWzMaoQOtFserPt9L5MOdogx8PfVYEx8vfTThAMrtYHVIHA2W1lrT/ISDWQ"
+	local data = ofi.ns.TMB.decode(PACKED)
+	check(type(data) == "table" and type(data.wishlists) == "table", "TMB's compressed export is read (base64, zlib, JSON)")
+	local items, n = ofi.ns.TMB.wishlists(data)
+	eq(n, 4, "wishlist entries only: off-spec wishes and officer prio are left out")
+	eq(items[30001][1].key == "rai der" and items[30001][1].order or (items[30001][2] and items[30001][2].order), 1, "with each player's place on their list")
+	local plain = ofi.ns.TMB.decode(JSON)
+	check(plain and plain.groups and plain.groups["0"] == "Main", "the plain JSON export works too")
+	local old = ofi.ns.TMB.decode('{"wishlists":{"30001":["rai-der|x|3|x|2|x|0"]}}')
+	local oi = ofi.ns.TMB.wishlists(old)
+	eq(oi[30001] and oi[30001][1].order, 3, "and the old format, with more parts")
+	local bad, err = ofi.ns.TMB.decode("not an export")
+	check(bad == nil and err:find("isn't a TMB export", 1, true) ~= nil, "anything else is refused with a reason")
+	eq(ofi.ns.TMB.json('{"a":"\\u00e9\\n","b":[1,2.5,-3e2,true,false,null]}').a, "\195\169\n", "JSON strings with escapes")
+
+	check(not mem.ns.TMB.import(PACKED), "members can't import")
+	ofi.env.SlashCmdList.PLUSONE("tmb")
+	check(ofi.env.PlusOneTMBImportFrame and ofi.env.PlusOneTMBImportFrame:IsShown(), "/po tmb opens the paste window")
+	ofi.env.PlusOneTMBImportFrame.edit:GetEditBox():SetText(PACKED)
+	for _, f in ipairs(ofi.frames) do
+		if f._text == "Import" and f:IsShown() and f._scripts.OnClick then f._scripts.OnClick(f) end
+	end
+	advance(30)
+	check(not ofi.env.PlusOneTMBImportFrame:IsShown(), "Import closes it")
+	check(printedContains(ofi, "Shared TMB wishlists with the guild: 4 entries from 3 players"), "and shares the wishlists")
+	eq(rai.ns.Wishlist.info().entries, 4, "everyone has the imported wishlists")
+	eq(rai.ns.Wishlist.order("rai der", 30001), 1, "Rai is #1 for the cloak now")
+end
+
+print("-- wishlists switched off")
+do
+	local function tabShown(c, i) return rawget(c.env.PlusOneFrame, "Tabs")[i]:IsShown() end
+	local function findFrame(c, kind, text)
+		for _, f in ipairs(c.frames) do
+			local t = f._kind == "CheckButton" and f.Text and f.Text:GetText() or f._text
+			if f._kind == kind and t == text and f:IsShown() then return f end
+		end
+		return nil
+	end
+	makeGroup("raidOff", { "ofi cer", "rai der", "boa woa", "mem ber", "so cial" }, true, "ofi cer")
+	setMasterLooter("raidOff", "ofi cer")
+	advance(5)
+	ofi.ns.Raid.choose(true)
+	advance(3)
+	local LINK = "|cnIQ4:|Hitem:30001::::|h[Cloak]|h|r"
+	-- Someone with no more MS +1s than Rai, who rolls higher.
+	local rival, rivalMS
+	for _, k in ipairs({ "boa woa", "mem ber", "so cial" }) do
+		local ms = ofi.ns.Ledger.counts(k)
+		if not rivalMS or ms < rivalMS then rival, rivalMS = k, ms end
+	end
+	check(rivalMS <= ofi.ns.Ledger.counts("rai der"), "(a rival with no more MS +1s than Rai)")
+	local function firstFor()
+		ofi.ns.Rolls.start(LINK, "test")
+		ofi.ns.Rolls.add("Rai Der", 10, 1, 100)
+		ofi.ns.Rolls.add(ofi.ns.UI.nameOf(rival), 90, 1, 100)
+		local first = ofi.ns.Rolls.ranked()[1]
+		ofi.ns.Rolls.stop()
+		ofi.ns.Rolls.clear()
+		return first and first.key
+	end
+	check(rai.ns.Wishlist.enabled(), "wishlists are on to start with")
+	eq(firstFor(), "rai der", "(Rai's wishlist puts a low roll first)")
+
+	-- An officer turns them off in Settings.
+	ofi.ns.UI.show()
+	ofi.ns.UI.selectTab("settings")
+	local box = findFrame(ofi, "CheckButton", "Use TMB wishlists")
+	check(box ~= nil and box:GetChecked(), "Settings has Use TMB wishlists, ticked")
+	box:SetChecked(false)
+	box._scripts.OnClick(box)
+	local save = findFrame(ofi, "Button", "Save")
+	save._scripts.OnClick(save)
+	advance(5)
+	check(not rai.ns.Wishlist.enabled() and not mem.ns.Wishlist.enabled(), "turning it off reaches everyone")
+	eq(rai.ns.Wishlist.order("rai der", 30001), nil, "wishlists no longer count")
+	eq(firstFor(), rival, "rolls are ranked by +1s and the roll only")
+	eq(#rai.ns.Wishlist.line(30001), 0, "nobody is in line (no tooltip lines)")
+	rai.ns.RollPopup.open(LINK, 20)
+	local pop = rai.env.PlusOneRollPopup
+	check(pop.wish:GetText():find("^Main spec") ~= nil and pop.osLine:GetText() == "", "the roll buttons drop the wishlist line")
+	rai.ns.RollPopup.close()
+	rai.ns.UI.show()
+	rai.ns.UI.selectTab("wishlists")
+	check(not tabShown(rai, 3), "the Wishlists tab is hidden")
+	local histPoints = rawget(rai.env.PlusOneFrame, "Tabs")[4]._points or {}
+	check(histPoints[#histPoints] and histPoints[#histPoints][2] == rawget(rai.env.PlusOneFrame, "Tabs")[2],
+		"History moves up next to Loot, no gap")
+	eq(rai.ns.UI.state.tab, "standings", "and can't be opened")
+	rai.ns.UI.showWishlists()
+	check(printedContains(rai, "turned off in the guild settings"), "/po wishlist says why")
+	check(not ofi.ns.TMB.import('{"wishlists":{"30002":["rai-der|1|2|0"]}}'), "a TMB import isn't shared")
+	check(printedContains(ofi, "TMB wishlists are turned off"), "(with the reason)")
+	eq(ofi.ns.Wishlist.updateFromGargul(true), false, "nor an import in Gargul")
+	eq(rai.ns.Wishlist.info().entries, 4, "the lists are kept")
+
+	-- And on again.
+	ofi.ns.UI.selectTab("settings")
+	box = findFrame(ofi, "CheckButton", "Use TMB wishlists")
+	check(box ~= nil and not box:GetChecked(), "(unticked now)")
+	box:SetChecked(true)
+	box._scripts.OnClick(box)
+	save = findFrame(ofi, "Button", "Save")
+	save._scripts.OnClick(save)
+	advance(5)
+	check(rai.ns.Wishlist.enabled(), "turned back on")
+	eq(rai.ns.Wishlist.order("rai der", 30001), 1, "the same lists count again")
+	eq(firstFor(), "rai der", "(wishlist first again)")
+	rai.ns.UI.refresh()
+	check(tabShown(rai, 3), "and the tab is back")
+	eq(rai.ns.Ledger.decodeConfig("r=1;tr=;ms=1-100;os=1-99;q=2").wishlists, true, "settings saved before this switch mean on")
+	ofi.env.PlusOneFrame:Hide()
+	rai.env.PlusOneFrame:Hide()
+	disband("raidOff")
 	advance(2)
 end
 

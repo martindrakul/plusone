@@ -27,6 +27,13 @@ function Gargul.available()
 	return GL() ~= nil
 end
 
+-- Gargul's imported TMB data ({ Items = { [itemID] = { { character, prio, type } } }, MetaData }).
+function Gargul.tmb()
+	local gl = GL()
+	local db = gl and gl.DB
+	return type(db) == "table" and type(db.TMB) == "table" and db.TMB or nil
+end
+
 local function isMe(name)
 	return ns.key(name) ~= nil and ns.key(name) == ns.myKey()
 end
@@ -412,6 +419,10 @@ function Gargul.hook()
 		gl.Events:register("PlusOneRollAccepted", "GL.ROLLOFF_ROLL_ACCEPTED", function() onRollAccepted() end)
 		gl.Events:register("PlusOneRollStopped", "GL.ROLLOFF_STOPPED", function() ns.Rolls.stop() end)
 		gl.Events:register("PlusOneGargulChanged", "GL.PLUSONES_CHANGED", function() onGargulChanged() end)
+		-- Importing TMB in Gargul shares its wishlists with the guild (officers only).
+		gl.Events:register("PlusOneTMBImported", "GL.TMB_IMPORTED", function()
+			ns.after(1, function() ns.Wishlist.updateFromGargul(true) end)
+		end)
 		if type(gl.PlusOnes) == "table" then watchGargulEdits(gl.PlusOnes) end
 	end)
 	hooked = ok

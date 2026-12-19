@@ -2,13 +2,13 @@
 
 Long-term **MS +1** and **OS +1** tracking and a **loot log** for a WoW Forever guild.
 
-Officers log the items people receive, automatically when they hand out loot with Gargul or by hand (also for past raids). Each item can come with an MS or OS +1. Everyone in the guild with the addon sees the same standings and who won what, kept in sync over guild addon messages and whispers. When an item is up, a roll window ranks the rolls: main spec before off spec, fewer +1s first, then the highest roll.
+In guild raids PlusOne can also hand out master loot itself, without Gargul: in a **loot session** the master looter loots a corpse, rolls each item off (or sends it to the disenchanter), and PlusOne gives it straight to the winner. Officers log the items people receive automatically that way, or when they hand out loot with Gargul, or by hand (also for past raids). Each item can come with an MS or OS +1. Everyone in the guild with the addon sees the same standings and who won what, kept in sync over guild addon messages and whispers. When an item is up, a roll window ranks the rolls: raiders with the item on their TMB wishlist first, then main spec before off spec, fewer +1s first, then the highest roll.
 
 Only guild members take part. Anyone outside the guild (pugs) is ignored everywhere: no +1s, no items logged, their rolls aren't listed.
 
 ## Install
 
-Get it from CurseForge (search for PlusOne in the CurseForge app), or download the zip from the [releases](https://github.com/martindrakul/plusone/releases) and unzip it into `World of Warcraft/_forever_/Interface/AddOns`. Everyone in the guild needs the same major version (2.x) to stay in sync.
+Get it from CurseForge (search for PlusOne in the CurseForge app), or download the zip from the [releases](https://github.com/martindrakul/plusone/releases) and unzip it into `World of Warcraft/_forever_/Interface/AddOns`. +1s, the loot log and wishlists sync between 2.x and 3.x. Only the master looter needs 3.0 to run a loot session; raiders need it for the roll buttons that show their place in line.
 
 ## For everyone
 
@@ -19,9 +19,23 @@ Get it from CurseForge (search for PlusOne in the CurseForge app), or download t
 - **History:** every change, with who made it and when, including undone entries (greyed out).
 - **Settings** and the **Export** buttons only show for those who can change +1s (see below).
 
-**Roll buttons:** when the loot master opens rolls on an item (Gargul's "You have 30 seconds to roll on [item]", or a raid warning like "roll MS/OS [item]"), a small frame like Blizzard's loot roll pops up with **MS**, **OS** and **Pass**. MS and OS roll the guild's ranges for you, so nobody rolls the wrong number. It shows the item and your own +1s, and a timer when the call says how long. Pass closes it, and it goes away by itself when the roll ends. Drag it where you like.
+**Roll buttons:** when the loot master opens rolls on an item (Gargul's "You have 30 seconds to roll on [item]", or a raid warning like "roll MS/OS [item]"), a small frame like Blizzard's loot roll pops up with **MS**, **OS** and **Pass**. MS and OS roll the guild's ranges for you, so nobody rolls the wrong number. It shows the item, your +1s, whether it's on your wishlist and your place in line for main spec and off spec, and a timer when the call says how long. Pass closes it, and it goes away by itself when the roll ends. Drag it where you like.
 
 People with Gargul or LootReserve get those addons' own roll windows, so they don't get this one as well. `/po buttons always` shows it anyway, `/po buttons never` turns it off, `/po buttons auto` goes back to the default, and `/po buttons test` shows a preview that doesn't roll. Right-clicking the frame offers the same choices. It only appears in raids run by your own guild.
+
+**Loot sessions:** when the master looter runs one, roll with PlusOne's roll buttons when an item is up. Under the buttons you see whether the item is on your wishlist, your +1s, and where you stand for main spec and off spec. If you win, the item goes straight into your bags.
+
+**Wishlists (TMB):** an officer imports TMB (ThatsMyBis), pasted straight into PlusOne or through Gargul, and PlusOne shares the wishlists with the whole guild. The **Wishlists** tab shows who is next in line for each item: search by item or player, click a column header to sort by item or by player, and tick **Show received** to also see crossed-off wishes. Item tooltips list the first few in line, and the roll buttons tell you your own place. `/po wishlist [name or item]` opens the tab.
+
+How it decides a main spec roll:
+
+1. Raiders with the item on their wishlist go first. A higher place on their own list wins (their #1 beats someone's #3). Same place: fewer MS +1s, then the higher roll. You still roll MS to claim it.
+2. Then everyone else who rolled MS: fewer MS +1s, then the higher roll.
+3. Off spec rolls as before.
+
+Wishlists are optional: officers can turn them off in Settings (**Use TMB wishlists**). Then rolls are ranked by +1s only, the Wishlists tab and the wishlist lines are hidden, and TMB imports aren't shared; the lists are kept for when they're turned back on.
+
+Winning an item still gives an MS +1, and the item is crossed off your wishlist as soon as it's in the loot log (undoing the award puts it back). Only the Raider rank and above get wishlist priority, unless officers choose other ranks. Off-spec wishes and TMB's officer prio lists aren't used. In a raid that doesn't count +1s, wishlists don't count either: rolls are ranked by roll only.
 
 `/po loot [name]` jumps to the loot log. The list updates by itself; if you were offline, you catch up a few seconds after logging in. `/po who` shows who else has PlusOne and whether their data matches yours.
 
@@ -31,6 +45,13 @@ Only the Guild Master and the ranks chosen in Settings ("Who can add and change 
 
 ## For officers
 
+- **Loot sessions** (Loot tab → **Loot session**, or `/po session`): hand out master loot with PlusOne in a guild group, instead of Gargul. The group uses master loot with you as master looter; if you lead the group, **Start session** sets that for you. Everyone in the group must be in the guild (use Gargul for pugs). Pick a **disenchanter** and press **Start session**.
+  - Loot a corpse: everything the game leaves to the master looter (the loot threshold and up, so uncommon, rare and epic by default) shows up in the list. **Roll** opens rolls with a raid warning and a timer (**Roll time**, 20 seconds to start with); raiders use the roll buttons and the roll window ranks them (wishlist, then MS by fewest MS +1s, then OS by fewest OS +1s, then the roll). **Award** gives the item straight from the corpse to the first (or the selected) player, with the +1 of the spec they rolled. **DE** gives it to the disenchanter, logged as disenchanted with no +1.
+  - An item is only logged once the game has handed it out. If it can't (full bags, too far away, not eligible), you're told why. If you closed the loot window first, the award waits until you loot the corpse again, or right-click the item to say whether it arrived.
+  - Right-click an item to give it to anyone (with or without a +1) or to take it yourself: award it later and it goes on the **trade list**, and when the winner opens a trade with you, PlusOne puts the item in (bound items can be traded for two hours to anyone who could loot them).
+  - Items you hand out from the game's own loot window are marked and not logged. Making someone else master looter, or `/po session stop`, ends the session.
+- **TMB import:** Wishlists tab → **Import TMB...** (or `/po tmb`), paste the export from TMB (the Gargul export, as it is) and **Import**: the wishlists are shared with the guild. No Gargul needed.
+- **TMB wishlists through Gargul:** importing TMB in Gargul shares its wishlists with the guild straight away (if you can change +1s). If Gargul got the data some other way, or PlusOne was off, use **From Gargul** on the Wishlists tab or `/po wishlist update`. The dropdown next to it chooses which ranks get priority (Raider and above to start with). PlusOne won't share a TMB list that's mostly players from outside the guild, for example one Gargul received in another guild's raid. `/po wishlist clear` removes the wishlists for everyone. Members who log in later catch up by themselves.
 - **Gargul:** every item you award to a guild member is logged. In a raid that counts +1s it comes with a +1: OS when you tick Gargul's offspec box, MS otherwise. In a raid that doesn't count, it's logged without a +1. Disenchants and bonus rolls are skipped, and so are items below the chosen quality. Editing an award in Gargul moves the item (and its +1) to the new winner; deleting it removes both.
 - **Add Item** (Standings or Loot tab, right-click a name, or `/po item [name]`): pick a guild member, then shift-click or drag in the item, or type its ID or paste a Wowhead link. Pick the raid day (the arrows go back day by day), MS or OS, whether it counts as a +1, and an optional note. The window stays open after **Add**, so a whole past raid can be entered item after item. Items for a past day are filed under that day.
 - **Change an item:** right-click it in the Loot tab: **Count as a +1** / **Don't count as a +1**, or **Remove from the log**. Every change shows in History and can be undone there.
@@ -51,6 +72,7 @@ Shared with everyone, changed by officer ranks only:
 - which ranks can add and change +1s, and who else is allowed
 - the MS and OS roll ranges (default 1-100 and 1-99, the same as Gargul)
 - the lowest item quality logged from Gargul
+- whether TMB wishlists are used (on to start with)
 
 ## How sync works
 
@@ -64,7 +86,9 @@ Every change is an entry in a shared log. Entries are never edited; an undo or r
 
 ## Development
 
-`lua5.1 tests/sim.lua .` runs an offline simulation of a guild of clients (sync, Gargul, rolls, loot log, Add Item, the windows, lockdown, commands).
+`lua5.1 tests/sim.lua .` runs an offline simulation of a guild of clients (sync, Gargul, rolls, roll buttons, TMB wishlists and import, loot sessions with master loot and trades, loot log, Add Item, the windows, lockdown, commands).
+
+PlusOne includes [LibStub](https://www.wowace.com/projects/libstub) (public domain) and [LibDeflate](https://github.com/SafeteeWoW/LibDeflate) (zlib license, by Haoqian He) to read TMB's compressed export. Both are in `Libs/`, unchanged.
 
 PlusOne doesn't use officer notes: Blizzard only lets its own interface write them.
 

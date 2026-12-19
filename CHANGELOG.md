@@ -1,5 +1,35 @@
 # Changelog
 
+## 3.0.0
+
+- **Loot sessions: hand out master loot with PlusOne, no Gargul needed.** In a guild group the master looter starts a session from the new **PlusOne Loot** window (Loot tab → Loot session, or `/po session`). If you lead the group and aren't the master looter yet, PlusOne sets master loot with you as master looter
+- Loot a corpse and everything the game leaves to the master looter (the loot threshold and up: uncommon, rare and epic, trash BoEs included) shows up in the window. For each item: **Roll** or **DE**
+- **Roll** opens rolls with a raid warning and a timer ("Stop your rolls!" at the end). The roll window ranks them: wishlist first, then MS by fewest MS +1s, then OS by fewest OS +1s, then the roll. **Award** gives the item straight from the corpse to the winner, logged with the +1 of the spec they rolled
+- **Disenchanter:** pick one when starting the session. **DE** (in the loot window or the roll window) gives an item to them, logged as disenchanted, without a +1 (and not crossed off their wishlist)
+- An item is only logged once the game has handed it out. Full bags, someone too far away or not eligible: you're told why and nothing is logged. If the loot window closed before the game answered, the award waits until you loot the corpse again (or you confirm it from the item's menu)
+- Right-click an item to give it to anyone, with or without a +1, or take it yourself and award it later: then it goes on the **trade list**, and when the winner opens a trade, PlusOne puts the item in
+- Items handed out from the game's own loot window instead are marked, and not logged
+- **Roll buttons show where you stand:** under MS / OS / Pass, raiders see whether the item is on their wishlist, their +1s, and their place in line for main spec and off spec
+- Raiders don't need anything new for loot to reach them; with PlusOne 3 they get the roll buttons with their place in line during a session, Gargul installed or not
+- Loot sessions are for guild groups only: with pugs in the group, use Gargul
+- **Wishlists are optional:** a new guild setting, **Use TMB wishlists** (Settings, officer ranks). Turned off, rolls are ranked by +1s only, the Wishlists tab and wishlist lines are hidden, and TMB imports (in PlusOne or Gargul) aren't shared. The lists are kept, so turning it back on brings them back
+- **Import TMB straight into PlusOne:** Wishlists tab → **Import TMB...** (or `/po tmb`), paste TMB's export as it is. Gargul isn't needed for wishlists any more ("From Gargul" still works)
+- Disenchanted items show as **DE** in the loot log, its export and History
+- PlusOne now includes LibStub and LibDeflate (to read TMB's compressed export)
+- +1s, the loot log and wishlists still sync with 2.x
+
+## 2.2.0
+
+- **TMB wishlists:** when the loot master imports TMB (ThatsMyBis) in Gargul, PlusOne shares the wishlists with the whole guild. Members who log in later catch up by themselves. Works with 2.0 and 2.1 too: they simply don't see the wishlists
+- **Wishlists come first for main spec:** raiders with the item on their wishlist go ahead of other MS rolls. A higher place on their own list wins, then fewer MS +1s, then the roll. They still roll MS to claim it, and winning still gives an MS +1. Off spec rolls and raids that don't count +1s are unchanged
+- An item is crossed off a wishlist as soon as the player has received it (undoing the award puts it back)
+- Only the Raider rank and above get wishlist priority. Officers can choose other ranks on the Wishlists tab
+- New **Wishlists** tab: who is next in line for each item, by item or by player, with search and Show received
+- Item tooltips list who is next in line, and the roll buttons show your own place ("Wishlist: #2 in line")
+- The roll window has a **List** column and ranks wishlisters first. **Post to raid** includes their list place
+- Off-spec wishes and TMB's officer prio lists aren't used. A TMB list that's mostly players from outside the guild isn't shared
+- `/po wishlist [name or item]`, `/po wishlist update` and `/po wishlist clear`
+
 ## 2.1.0
 
 - **Roll buttons for everyone:** when the loot master opens rolls on an item, guild members get a small frame like Blizzard's loot roll with **MS**, **OS** and **Pass**. MS and OS roll the guild's ranges (1-100 and 1-99 by default), so nobody rolls the wrong number. It shows the item, your own +1s and, for Gargul's roll calls, the time left. It goes away when you roll or pass, when Gargul says "Stop your rolls!" or when the time runs out
