@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.0
+
+- **Loot sessions check the raid's +1 data first.** Starting a session (or reloading during one) asks every raider's PlusOne whether their data matches the master looter's, syncs with anyone whose data differs, and checks again. Changes you haven't seen yet, for example from another officer's raid, come in before the first roll. The loot window shows the check, and warns if someone's data still differs
+- The README no longer links to the GitHub repository
+
 ## 3.0.0
 
 - **Loot sessions: hand out master loot with PlusOne, no Gargul needed.** In a guild group the master looter starts a session from the new **PlusOne Loot** window (Loot tab → Loot session, or `/po session`). If you lead the group and aren't the master looter yet, PlusOne sets master loot with you as master looter

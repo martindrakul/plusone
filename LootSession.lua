@@ -618,6 +618,8 @@ function Session.start(deKey)
 	if deKey and not unitOf(deKey) then deKey = nil end
 	begin(deKey)
 	ns.print("Loot session started. Loot a corpse: its items show up in the PlusOne loot window.")
+	-- Make sure we rank rolls on the newest +1s: compare with everyone in the raid.
+	ns.Sync.checkGroup()
 	if not ns.Raid.known() then ns.Raid.ask() end
 	changed()
 	return true
@@ -729,6 +731,7 @@ ns.on("PLUSONE_GUILD_READY", function()
 			if not Session.masterLoot() then ns.db.session = nil return end
 			begin(s.de, s)
 			ns.print("Your loot session is still running.")
+			ns.Sync.checkGroup()
 			changed()
 		elseif unitOf(s.ml) then
 			session = { id = s.id, ml = s.ml, mlName = s.mlName, de = s.de, started = s.started }

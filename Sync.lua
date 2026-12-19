@@ -338,6 +338,112 @@ local function onPong(rest, sender, skey)
 	ns.fire("PLUSONE_PEERS")
 end
 
+---------------------------------------------------------------------- checking the group
+
+-- Before loot is handed out: does everyone in the group with PlusOne have the same
+-- data as us? Ask them (a ping to the raid; every 2.x and 3.x answers), sync with the
+-- ones whose data differs (the biggest copies first), and ask again, up to three
+-- times: what we pull from one raider the others may still lack. Syncing goes both
+-- ways, so we get what they have and they get what we have.
+local GROUP_WAIT = 6        -- seconds to wait for answers
+local GROUP_SYNC_WAIT = 12  -- seconds to let the syncs finish before asking again
+local GROUP_PARTNERS = 10   -- at most this many syncs at once; the rest catch up by hello
+local GROUP_ROUNDS = 3
+local groupCheck
+
+function Sync.groupCheck()
+	return groupCheck
+end
+
+function Sync.groupCheckNames()
+	local names = {}
+	for _, d in ipairs(groupCheck and groupCheck.differ or {}) do names[#names + 1] = d.name end
+	return table.concat(names, ", ")
+end
+
+-- Group members who answered since `since`, with their data's digest.
+local function groupAnswers(since)
+	local out = {}
+	for key in pairs(Guild.groupKeys()) do
+		local p = Sync.peers[key]
+		if key ~= ns.myKey() and p and p.seen and p.seen >= since and p.n then out[key] = p end
+	end
+	return out
+end
+
+function Sync.checkGroup()
+	if not tag or not Ledger.ready() or not ns.inGroup() then return false end
+	local dist = ns.inRaid() and "RAID" or "PARTY"
+	local startN = Ledger.digest()
+	local check = { state = "checking", differ = {}, partners = {}, answered = 0, gained = 0 }
+	groupCheck = check
+	ns.fire("PLUSONE_GROUP_CHECK")
+	local function finish()
+		check.state = "done"
+		check.gained = math.max(0, (Ledger.digest()) - startN)
+		check.at = ns.now()
+		if check.gained > 0 then
+			ns.print(("Got %d change%s from the raid that you didn't have."):format(check.gained, check.gained == 1 and "" or "s"))
+		end
+		if #check.differ > 0 then
+			ns.print(("|cffff8800Your +1 data still differs from %s.|r If they made changes you haven't seen, press Sync now in the PlusOne window."):format(Sync.groupCheckNames()))
+		elseif check.answered > 0 then
+			ns.print(("Your +1 data matches the raid's (%d other%s with PlusOne)."):format(check.answered, check.answered == 1 and "" or "s"))
+		end
+		ns.fire("PLUSONE_GROUP_CHECK")
+	end
+	local function ask(round)
+		local since = GetTime()
+		send("P", "w", dist)
+		ns.after(GROUP_WAIT, function()
+			if groupCheck ~= check then return end
+			local myN, myH = myDigest()
+			local differ, answered = {}, 0
+			for key, p in pairs(groupAnswers(since)) do
+				answered = answered + 1
+				if p.n ~= myN or p.h ~= myH then differ[#differ + 1] = { key = key, name = p.name, n = p.n } end
+			end
+			table.sort(differ, function(a, b)
+				if a.n ~= b.n then return a.n > b.n end
+				return a.key < b.key
+			end)
+			check.answered = answered
+			check.differ = differ
+			if #differ == 0 or round == GROUP_ROUNDS then finish() return end
+			check.state = "syncing"
+			check.partners = {}
+			for i = 1, math.min(GROUP_PARTNERS, #differ) do
+				local d = differ[i]
+				check.partners[#check.partners + 1] = d.name
+				ns.after((i - 1) * 0.5, function() Sync.startExchange(d.name, d.key) end)
+			end
+			ns.fire("PLUSONE_GROUP_CHECK")
+			ns.after(GROUP_SYNC_WAIT, function()
+				if groupCheck == check then ask(round + 1) end
+			end)
+		end)
+	end
+	ask(1)
+	return true
+end
+
+-- Someone on the "differs" list caught up later (their next hello says so): drop them.
+local function recheckDiffer()
+	local check = groupCheck
+	if not check or check.state ~= "done" or #check.differ == 0 then return end
+	local myN, myH = myDigest()
+	local still = {}
+	for _, d in ipairs(check.differ) do
+		local p = Sync.peers[d.key]
+		if not (p and p.n == myN and p.h == myH) then still[#still + 1] = d end
+	end
+	if #still ~= #check.differ then
+		check.differ = still
+		ns.fire("PLUSONE_GROUP_CHECK")
+	end
+end
+ns.on("PLUSONE_PEERS", recheckDiffer)
+
 ---------------------------------------------------------------------- receiving
 
 Comm.setHandler(function(kind, payload, sender, dist)

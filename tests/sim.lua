@@ -2033,6 +2033,11 @@ do
 	advance(2)
 	check(not rai.ns.Session.active(), "a member's session is ignored")
 
+	-- Rai has a change the loot master never saw.
+	local hidden = { ty = "A", id = rai.ns.Ledger.newId(), t = rai.ns.now(), by = "Boa Woa", p = "Mem Ber", k = "O", d = 1 }
+	check(rai.ns.Ledger.insert(hidden), "(a change only Rai has)")
+	check(not ofi.ns.Ledger.has(hidden.id), "(the loot master doesn't have it)")
+
 	-- The leader starts one: PlusOne makes them the master looter.
 	ofi.ns.Session.start("so cial")
 	check(not ofi.ns.Session.active(), "(it switches to master loot first)")
@@ -2046,6 +2051,30 @@ do
 	check(everyone, "everyone's PlusOne knows about it")
 	check(printedContains(rai, "Ofi Cer started a loot session"), "and tells them how to roll")
 	eq(rai.ns.Session.disenchanter(), "so cial", "everyone knows the disenchanter")
+	check(ofi.ns.Sync.groupCheck() and ofi.ns.Sync.groupCheck().state ~= "done", "starting it checks the raid's +1 data")
+	advance(45)
+	check(ofi.ns.Ledger.has(hidden.id), "the check pulls in a change a raider has and the loot master doesn't")
+	local gc = ofi.ns.Sync.groupCheck()
+	check(gc.state == "done" and gc.gained == 1 and #gc.differ == 0, "then the raid's data matches")
+	check(printedContains(ofi, "Got 1 change from the raid that you didn't have"), "the loot master is told what came in")
+	check(printedContains(ofi, "Your +1 data matches the raid's (4 others with PlusOne)"), "and that it matches now")
+	check(boa.ns.Ledger.has(hidden.id) and so.ns.Ledger.has(hidden.id), "the rest of the raid gets it too")
+	-- A raider whose data still differs after syncing: the loot master is warned.
+	local realDigest = mem.ns.Ledger.digest
+	mem.ns.Ledger.digest = function() return 999999, 12345 end
+	ofi.ns.Sync.checkGroup()
+	advance(45)
+	gc = ofi.ns.Sync.groupCheck()
+	check(gc.state == "done" and #gc.differ == 1 and gc.differ[1].name == "Mem Ber", "a raider whose data still differs is listed")
+	check(printedContains(ofi, "Your +1 data still differs from Mem Ber"), "and the loot master is warned")
+	ofi.ns.LootWindow.show()
+	check(ofi.env.PlusOneLootFrame.status:GetText():find("Data differs from 1 raider", 1, true) ~= nil, "the loot window shows it")
+	mem.ns.Ledger.digest = realDigest
+	mem.ns.Sync.hello()
+	advance(3)
+	eq(#ofi.ns.Sync.groupCheck().differ, 0, "once they catch up, the warning goes")
+	check(ofi.env.PlusOneLootFrame.status:GetText():find("Loot session:", 1, true) ~= nil, "(back to the usual status)")
+	ofi.ns.LootWindow.hide()
 	mem.ns.Sync.send("S", "fakeid~mem ber~~2", "RAID")
 	advance(2)
 	eq(rai.ns.Session.info().ml, "ofi cer", "a member's fake session doesn't replace the real one")

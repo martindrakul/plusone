@@ -8,7 +8,7 @@ Only guild members take part. Anyone outside the guild (pugs) is ignored everywh
 
 ## Install
 
-Get it from CurseForge (search for PlusOne in the CurseForge app), or download the zip from the [releases](https://github.com/martindrakul/plusone/releases) and unzip it into `World of Warcraft/_forever_/Interface/AddOns`. +1s, the loot log and wishlists sync between 2.x and 3.x. Only the master looter needs 3.0 to run a loot session; raiders need it for the roll buttons that show their place in line.
+Get it from CurseForge: search for PlusOne in the CurseForge app, or download the zip from PlusOne's CurseForge page and unzip it into `World of Warcraft/_forever_/Interface/AddOns`. +1s, the loot log and wishlists sync between 2.x and 3.x. Only the master looter needs 3.0 to run a loot session; raiders need it for the roll buttons that show their place in line.
 
 ## For everyone
 
@@ -46,6 +46,7 @@ Only the Guild Master and the ranks chosen in Settings ("Who can add and change 
 ## For officers
 
 - **Loot sessions** (Loot tab → **Loot session**, or `/po session`): hand out master loot with PlusOne in a guild group, instead of Gargul. The group uses master loot with you as master looter; if you lead the group, **Start session** sets that for you. Everyone in the group must be in the guild (use Gargul for pugs). Pick a **disenchanter** and press **Start session**.
+  - Starting the session checks the raid's +1 data: anyone in the raid with changes you haven't seen (for example from another officer's raid) sends them over before the first roll. The loot window shows the check and warns if someone's data still differs.
   - Loot a corpse: everything the game leaves to the master looter (the loot threshold and up, so uncommon, rare and epic by default) shows up in the list. **Roll** opens rolls with a raid warning and a timer (**Roll time**, 20 seconds to start with); raiders use the roll buttons and the roll window ranks them (wishlist, then MS by fewest MS +1s, then OS by fewest OS +1s, then the roll). **Award** gives the item straight from the corpse to the first (or the selected) player, with the +1 of the spec they rolled. **DE** gives it to the disenchanter, logged as disenchanted with no +1.
   - An item is only logged once the game has handed it out. If it can't (full bags, too far away, not eligible), you're told why. If you closed the loot window first, the award waits until you loot the corpse again, or right-click the item to say whether it arrived.
   - Right-click an item to give it to anyone (with or without a +1) or to take it yourself: award it later and it goes on the **trade list**, and when the winner opens a trade with you, PlusOne puts the item in (bound items can be traded for two hours to anyone who could loot them).

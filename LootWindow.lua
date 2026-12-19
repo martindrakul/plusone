@@ -183,6 +183,18 @@ local function build()
 	frame.statusHover = CreateFrame("Frame", nil, frame)
 	frame.statusHover:SetAllPoints(frame.status)
 	UI.tooltip(frame.statusHover, function(tt)
+		local check = ns.Session.isLootMaster() and ns.Sync.groupCheck()
+		if check and check.state == "done" then
+			if #check.differ > 0 then
+				tt:AddLine("Different +1 data")
+				tt:AddLine(ns.Sync.groupCheckNames(), 1, 0.53, 0, true)
+				tt:AddLine("PlusOne synced with them, but their data still differs from yours. They may still be catching up. If they made changes you haven't seen, press Sync now in the PlusOne window.", 1, 1, 1, true)
+				tt:AddLine(" ")
+			elseif check.answered > 0 then
+				tt:AddLine(("Your +1 data matched the raid's at %s (%d other%s with PlusOne)."):format(date("%H:%M", check.at), check.answered, check.answered == 1 and "" or "s"), 0.5, 0.82, 0.5, true)
+				tt:AddLine(" ")
+			end
+		end
 		tt:AddLine("Loot sessions")
 		tt:AddLine("The group uses master loot. Loot a corpse and its items show up here. Roll one, then Award: it goes straight to the winner and into the loot log. Or DE: it goes to the disenchanter without a +1.", 1, 1, 1, true)
 		tt:AddLine("Raiders roll with the PlusOne roll buttons or /roll.", 0.7, 0.7, 0.7, true)
@@ -291,10 +303,19 @@ function LootWindow.refresh()
 	if isML then
 		local open = 0
 		for _, e in ipairs(ns.Session.items()) do if not e.done then open = open + 1 end end
-		if ns.Session.masterLoot() then
-			frame.status:SetText(("Loot session: %s%d to hand out|r"):format(open > 0 and ORANGE or GREEN, open))
-		else
+		local check = ns.Sync.groupCheck()
+		if not ns.Session.masterLoot() then
 			frame.status:SetText(ORANGE .. "You're not the master looter.|r")
+		elseif check and check.state == "checking" then
+			frame.status:SetText(ORANGE .. "Checking the raid's +1 data...|r")
+		elseif check and check.state == "syncing" then
+			local who = check.partners[1] or "the raid"
+			if #check.partners > 1 then who = ("%s and %d more"):format(who, #check.partners - 1) end
+			frame.status:SetText(ORANGE .. "Syncing +1 data with " .. who .. "...|r")
+		elseif check and check.state == "done" and #check.differ > 0 then
+			frame.status:SetText(ORANGE .. ("Data differs from %d raider%s (hover)|r"):format(#check.differ, #check.differ == 1 and "" or "s"))
+		else
+			frame.status:SetText(("Loot session: %s%d to hand out|r"):format(open > 0 and ORANGE or GREEN, open))
 		end
 	elseif active then
 		frame.status:SetText(("%s is running the loot session."):format(info.mlName or UI.nameOf(info.ml)))
@@ -333,6 +354,7 @@ function LootWindow.hide()
 	if frame then frame:Hide() end
 end
 
-for _, event in ipairs({ "PLUSONE_SESSION", "PLUSONE_TRADES", "PLUSONE_ROLLS", "PLUSONE_RAID_MODE", "GET_ITEM_INFO_RECEIVED" }) do
+for _, event in ipairs({ "PLUSONE_SESSION", "PLUSONE_TRADES", "PLUSONE_ROLLS", "PLUSONE_RAID_MODE", "PLUSONE_GROUP_CHECK",
+	"GET_ITEM_INFO_RECEIVED" }) do
 	ns.on(event, function() LootWindow.refresh() end)
 end
