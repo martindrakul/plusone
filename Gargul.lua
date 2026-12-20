@@ -110,8 +110,9 @@ local function logNew(award, kind, id, dedupeSeconds, delta, note)
 	ns.Actions.adjust(award.awardedTo, kind, delta, { id = id, itemID = itemID, gargul = gid(award), note = note })
 end
 
--- Every item handed to a guild member is logged. In a raid that counts +1s it comes
--- with a +1; in one that doesn't, it's logged without.
+-- Every item handed to a guild member is logged. It comes with a +1 only when
+-- Gargul's +1 tickbox was ticked (an OS +1 with its offspec box ticked too) and the
+-- raid counts +1s. Nothing ticked: logged without a +1, like a quest item or recipe.
 -- ticked: Gargul's +1 tickbox was ticked for this award. That logs it even with
 -- "Log the Gargul awards I hand out" turned off.
 function Gargul.onAwarded(award, ticked)
@@ -122,8 +123,8 @@ function Gargul.onAwarded(award, ticked)
 	local id = gid(award)
 	if ns.Ledger.has(id) then return end
 	local counting = ns.Raid.counting()
-	if not counting then ns.debug("this raid doesn't count +1s: %s's item logged without one", tostring(award.awardedTo)) end
-	logNew(award, kind, id, 600, counting and 1 or 0)
+	if ticked and not counting then ns.debug("this raid doesn't count +1s: %s's item logged without one", tostring(award.awardedTo)) end
+	logNew(award, kind, id, 600, (ticked and counting) and 1 or 0)
 end
 
 -- Gargul also reports edits for small things (like the item being traded), so only
@@ -139,7 +140,7 @@ function Gargul.onEdited(award)
 	if #live == 0 then
 		-- Never logged (skipped, or awarded before PlusOne): log it now.
 		-- Logged and then undone by an officer: leave it alone.
-		if not any and kind then logNew(award, kind, g, 86400, ns.Raid.counting() and 1 or 0) end
+		if not any and kind then logNew(award, kind, g, 86400, 0) end
 		return
 	end
 	local winnerKey = kind and ns.key(award.awardedTo)
@@ -321,8 +322,10 @@ end
 
 -- A +1 changed in Gargul by the officer on this client. Wait a moment before logging
 -- it: if an award to the same player follows, it was Gargul's +1 tickbox instead.
+-- Noted even with "Keep Gargul's +1s in sync" off, because the tickbox decides
+-- whether an award counts as a +1; only the sync itself needs that setting.
 local function noteGargulChange(name, delta)
-	if delta == 0 or not ns.db or not ns.db.settings.gargulPlusOnes then return end
+	if delta == 0 or not ns.db then return end
 	local key = ns.key(name)
 	if not key or not ns.Guild.has(key) then return end
 	local p = pending[key]

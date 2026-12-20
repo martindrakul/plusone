@@ -1482,7 +1482,7 @@ local function buildSettings(page)
 	page.autoGargul = checkbox(right, "Log the Gargul awards I hand out",
 		function() return s().autoGargul end, function(v) s().autoGargul = v end)
 	place(page.autoGargul, "Gargul awards",
-		"Every item you award to a guild member is logged with an MS or OS +1 (OS when you tick Gargul's offspec box). In a raid that doesn't count +1s, items are logged without one. Disenchants are skipped. Turned off, only awards with Gargul's +1 tickbox ticked are logged.")
+		"Every item you award to a guild member is logged. It counts as a +1 only when you tick Gargul's +1 box (an OS +1 when you tick its offspec box too), so quest items and recipes stay free. In a raid that doesn't count +1s, nothing gets a +1. Disenchants are skipped. Turned off, only awards with Gargul's +1 box ticked are logged.")
 	page.gargulPlusOnes = checkbox(right, "Keep Gargul's +1s in sync",
 		function() return s().gargulPlusOnes end, function(v)
 			s().gargulPlusOnes = v

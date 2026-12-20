@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0
+
+- **A +1 only when you pick one.** Quest items, recipes and anything else nobody should pay a +1 for were counted as MS +1s. Now:
+  - **Loot sessions:** the roll window has **MS +1** and **OS +1** boxes above Award. Tick one for a +1; with nothing ticked, the winner gets the item without a +1. They start unticked for every item, and the loot window's **Award...** opens the roll window to pick
+  - **Gargul:** an award counts as a +1 only when Gargul's **+1** box is ticked in its award window (an OS +1 with its offspec box ticked too). Unticked awards are still logged, without a +1. This works with "Keep Gargul's +1s in sync" turned off too
+
 ## 3.1.0
 
 - **Loot sessions check the raid's +1 data first.** Starting a session (or reloading during one) asks every raider's PlusOne whether their data matches the master looter's, syncs with anyone whose data differs, and checks again. Changes you haven't seen yet, for example from another officer's raid, come in before the first roll. The loot window shows the check, and warns if someone's data still differs

@@ -55,15 +55,33 @@ local function give(kind)
 	end
 end
 
--- Loot sessions: hand the item to whoever is selected (or first), with the +1 of
--- the kind they rolled when this raid counts +1s.
+-- Loot sessions: the winner's +1 is picked by hand (MS +1 or OS +1). Nothing
+-- picked means no +1: quest items, recipes and the like. It starts unticked for
+-- every item.
+local awardPlus, awardPlusFor
+
+local function plusChoice()
+	if awardPlusFor ~= Rolls.session then
+		awardPlus, awardPlusFor = nil, Rolls.session
+	end
+	return awardPlus
+end
+
+local function setPlusChoice(kind)
+	plusChoice()
+	awardPlus = kind
+	RollWindow.refresh()
+end
+
+-- Loot sessions: hand the item to whoever is selected (or first), with the +1
+-- that's ticked, or none.
 local function award()
 	local s = Rolls.session
 	local e = ns.Session.entryForRolls(s)
 	local r = selected(Rolls.ranked())
 	if not e or not r then return end
-	local kind = r.kind or "M"
-	ns.Session.give(e, r.key, kind, r.kind ~= nil and ns.Raid.counting(), "award")
+	local plus = plusChoice()
+	ns.Session.give(e, r.key, plus or r.kind or "M", plus ~= nil and ns.Raid.counting(), "award")
 	RollWindow.refresh()
 end
 
@@ -221,8 +239,31 @@ local function build()
 	frame.award:SetPoint("BOTTOMLEFT", 4, 4)
 	UI.tooltip(frame.award, function(tt)
 		tt:AddLine("Award")
-		tt:AddLine("The selected player (or the first one) gets the item straight from the boss, with the +1 of the spec they rolled.", 1, 1, 1, true)
+		tt:AddLine("The selected player (or the first one) gets the item straight from the boss.", 1, 1, 1, true)
+		local plus = plusChoice()
+		if plus and ns.Raid.counting() then
+			tt:AddLine(("With an %s +1."):format(ns.kindLabel(plus)), 0.5, 0.82, 0.5, true)
+		else
+			tt:AddLine("Without a +1. Tick MS +1 or OS +1 above for one.", 1, 0.53, 0, true)
+		end
 	end)
+	-- The +1 for the winner, above the buttons. Nothing ticked: no +1.
+	frame.plusRow = CreateFrame("Frame", nil, frame)
+	frame.plusRow:SetPoint("BOTTOMLEFT", 10, 28)
+	frame.plusRow:SetPoint("RIGHT", frame, "RIGHT", -10, 0)
+	frame.plusRow:SetHeight(26)
+	local plusLabel = frame.plusRow:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	plusLabel:SetPoint("LEFT", 0, 0)
+	plusLabel:SetText("+1 for the winner:")
+	frame.plusMS = UI.checkbox(frame.plusRow, "MS +1", function() return plusChoice() == "M" end,
+		function(v) setPlusChoice(v and "M" or nil) end)
+	frame.plusMS:SetPoint("LEFT", plusLabel, "RIGHT", 8, 0)
+	frame.plusOS = UI.checkbox(frame.plusRow, "OS +1", function() return plusChoice() == "O" end,
+		function(v) setPlusChoice(v and "O" or nil) end)
+	frame.plusOS:SetPoint("LEFT", frame.plusMS, "RIGHT", 62, 0)
+	frame.plusNone = frame.plusRow:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+	frame.plusNone:SetPoint("LEFT", frame.plusOS, "RIGHT", 62, 0)
+	frame.plusNone:SetText("none ticked: no +1")
 	frame.de = UI.button(frame, "Disenchant", 104, disenchant)
 	frame.de:SetPoint("LEFT", frame.award, "RIGHT", 0, 0)
 	UI.tooltip(frame.de, function(tt)
@@ -282,6 +323,14 @@ function RollWindow.refresh()
 		and not (entry.state == "waiting" and entry.decision and entry.decision.sent)
 	frame.award:SetEnabled(canGive and sel ~= nil)
 	frame.de:SetEnabled(canGive)
+	-- The +1 row only for session items in a raid that counts +1s; the list makes room.
+	local showPlus = sessionItem and counting and not entry.done
+	frame.plusRow:SetShown(showPlus)
+	if showPlus then
+		frame.plusMS:sync()
+		frame.plusOS:sync()
+	end
+	frame.Inset:SetPoint("BOTTOMRIGHT", -6, showPlus and 56 or 26)
 	frame.post:SetShown(editor)
 	frame.giveMS:SetEnabled(sel ~= nil)
 	frame.giveOS:SetEnabled(sel ~= nil)
@@ -290,7 +339,7 @@ function RollWindow.refresh()
 	if not counting then
 		frame.hint:SetText("|cffff8800This raid doesn't count +1s.|r Ranked by roll only.")
 	elseif sessionItem then
-		frame.hint:SetText("Pick a row (or leave the first), then Award.")
+		frame.hint:SetText("Pick a row (or leave the first), tick the +1 if it gets one, then Award.")
 	elseif editor then
 		if ns.GargulBridge.available() and ns.db.settings.autoGargul then
 			frame.hint:SetText("Award with Gargul and it's logged for you.")

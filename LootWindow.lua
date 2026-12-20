@@ -145,11 +145,9 @@ local function primary(r)
 	local s = rollsOf(e)
 	if s and s.open then return "Rolls", function() ns.RollWindow.show() end end
 	if e.state == "waiting" and e.decision then return nil end
+	-- Awarding happens in the roll window, where the +1 is picked.
 	if (e.state == "rolled" or e.state == "kept") and firstRoll(e) then
-		return "Award", function()
-			local first = firstRoll(e)
-			if first then ns.Session.give(e, first.key, first.kind or "M", first.kind ~= nil and ns.Raid.counting(), "award") end
-		end
+		return "Award...", function() ns.RollWindow.show() end
 	end
 	return "Roll", function() ns.Session.roll(e) end
 end

@@ -823,6 +823,7 @@ print("-- Gargul")
 makeGroup("raid1", { "ofi cer", "rai der", "mem ber", "boa woa" }, true)
 local award = { checksum = "ABCDEF1234567890ABCD", itemID = 18814, itemLink = "|cnIQ4:|Hitem:18814::::|h[Choker]|h|r",
 	awardedTo = "Rai Der", awardedBy = "Ofi Cer", OS = true }
+ofi.env.Gargul.PlusOnes:addPlusOnes("Rai Der")  -- the officer ticks Gargul's +1 box
 ofi.gargul("GL.ITEM_AWARDED", award)
 mem.gargul("GL.ITEM_AWARDED", award)  -- everyone in the raid hears about the award
 advance(5)
@@ -1092,6 +1093,7 @@ check(late.ns.Raid.known() and not late.ns.Raid.counting(), "someone joining lat
 ofi.env.SlashCmdList.PLUSONE("raid yes")
 advance(3)
 check(boa.ns.Raid.counting() and late.ns.Raid.counting(), "/po raid yes switches it back for everyone")
+ofi.env.Gargul.PlusOnes:addPlusOnes("So Cial")
 ofi.gargul("GL.ITEM_AWARDED", { checksum = "COUNTED0000000000000", itemID = 8, awardedTo = "So Cial", awardedBy = "Ofi Cer" })
 advance(3)
 eq(counts(boa, "So Cial"), soMS + 1, "awards count again")
@@ -1104,6 +1106,7 @@ ofi.gargul("GL.ITEM_AWARDED", { checksum = "DEEXPORT000000000000", itemID = 10, 
 ofi.gargul("GL.ITEM_AWARDED", { checksum = "DEBUTTON000000000000", itemID = 11, awardedTo = "||de||", awardedBy = "Ofi Cer" })
 advance(3)
 eq(counts(boa, "Mem Ber"), memMS, "items handed to the disenchanter (who didn't roll) don't count")
+ofi.env.Gargul.PlusOnes:addPlusOnes("Mem Ber")
 ofi.gargul("GL.ITEM_AWARDED", { checksum = "DEWON000000000000000", itemID = 12, awardedTo = "Mem Ber", awardedBy = "Ofi Cer",
 	Rolls = { { player = "Mem Ber", amount = 77, classification = "MS" } } })
 advance(3)
@@ -1147,6 +1150,7 @@ do
 	eq(g("So Cial"), soOS, "an OS roller shows their OS +1s straight away")
 	eq(g("Rai Der"), (counts(ofi, "Rai Der")), "an MS roller shows their MS +1s")
 	ofi.gargul("GL.ROLLOFF_STOPPED")
+	G.PlusOnes:addPlusOnes("So Cial")
 	ofi.gargul("GL.ITEM_AWARDED", { checksum = "GARGULOS000000000000", itemID = 19021, awardedTo = "So Cial", awardedBy = "Ofi Cer", OS = true })
 	advance(3)
 	eq(g("So Cial"), soOS + 1, "the winner's OS +1 goes up in Gargul too")
@@ -1318,6 +1322,7 @@ do
 	advance(3)
 	eq(total(boa, "Pu Gger"), 0, "a Gargul award to a pug isn't logged")
 	local raiHad = counts(boa, "Rai Der")
+	ofi.env.Gargul.PlusOnes:addPlusOnes("Rai Der")
 	ofi.gargul("GL.ITEM_AWARDED", { checksum = "MOVEDTOPUG0000000000", itemID = 19041, awardedTo = "Rai Der", awardedBy = "Ofi Cer" })
 	advance(3)
 	eq(counts(boa, "Rai Der"), raiHad + 1, "an award to a guild member is still logged")
@@ -1391,11 +1396,28 @@ do
 	advance(3)
 	local logBefore = #lootOf(boa)
 	local raiNow = counts(boa, "Rai Der")
+	ofi.env.Gargul.PlusOnes:addPlusOnes("Rai Der")
 	ofi.gargul("GL.ITEM_AWARDED", { checksum = "LOOTPLUS000000000000", itemID = 19100, awardedTo = "Rai Der", awardedBy = "Ofi Cer" })
 	advance(3)
 	eq(#lootOf(boa), logBefore + 1, "a Gargul award shows in everyone's loot log")
 	eq(lootOf(boa, "Rai Der")[1].i, 19100, "with the item")
 	eq(counts(boa, "Rai Der"), raiNow + 1, "and its +1")
+
+	-- Nothing ticked in Gargul (a recipe, a quest item): logged without a +1.
+	ofi.gargul("GL.ITEM_AWARDED", { checksum = "UNTICKEDRECIPE000000", itemID = 19202, awardedTo = "Rai Der", awardedBy = "Ofi Cer" })
+	advance(3)
+	eq(lootOf(boa, "Rai Der")[1].i, 19202, "a Gargul award without the +1 box ticked is logged")
+	eq(lootOf(boa, "Rai Der")[1].d, 0, "without a +1")
+	eq(counts(boa, "Rai Der"), raiNow + 1, "(+1s unchanged)")
+	-- The +1 box still counts with "Keep Gargul's +1s in sync" turned off.
+	ofi.env.PlusOneDB.settings.gargulPlusOnes = false
+	ofi.env.Gargul.PlusOnes:addPlusOnes("Rai Der")
+	ofi.gargul("GL.ITEM_AWARDED", { checksum = "TICKEDNOSYNC00000000", itemID = 19203, awardedTo = "Rai Der", awardedBy = "Ofi Cer" })
+	advance(3)
+	eq(counts(boa, "Rai Der"), raiNow + 2, "Gargul's +1 box gives a +1 with the sync turned off too")
+	ofi.env.PlusOneDB.settings.gargulPlusOnes = true
+	ofi.ns.Actions.adjust("Rai Der", "M", -1, { note = "test cleanup" })
+	advance(3)
 
 	-- A raid that doesn't count +1s still logs the items.
 	ofi.env.SlashCmdList.PLUSONE("raid no")
@@ -2110,14 +2132,46 @@ do
 	check(lastRaid("Stop your rolls!"), "and close with Stop your rolls!")
 	eq(cloak.state, "rolled", "the item is rolled")
 	local ms0 = counts(ofi, "Rai Der")
+	local RW = ofi.env.PlusOneRollFrame
+	local function tickPlus(box)
+		box:SetChecked(not box:GetChecked())
+		box._scripts.OnClick(box)
+	end
+	check(RW.plusRow:IsShown() and not RW.plusMS:GetChecked() and not RW.plusOS:GetChecked(),
+		"the roll window offers MS +1 and OS +1 for the winner, nothing ticked")
+	tickPlus(RW.plusOS)
+	tickPlus(RW.plusMS)
+	check(RW.plusMS:GetChecked() and not RW.plusOS:GetChecked(), "only one of them can be ticked")
 	check(clickText(ofi, "Award"), "the roll window has Award")
 	advance(1)
 	check(has(rai, 31001), "Award gives it to the winner straight from the corpse")
 	eq(ofi.gave[#ofi.gave] and ofi.gave[#ofi.gave].i, 3, "(to the right player)")
-	eq(counts(ofi, "Rai Der"), ms0 + 1, "with an MS +1")
+	eq(counts(ofi, "Rai Der"), ms0 + 1, "with an MS +1 when MS +1 is ticked")
 	check(logged(ofi, "rai der", 31001) ~= nil, "and in the loot log")
 	check(lastRaid("goes to Rai Der (MS +1)"), "the raid is told")
 	eq(cloak.state, "given", "it's done")
+
+	-- A recipe or a quest item: nothing ticked, no +1.
+	local questCorpse = corpse({ { 31021, "Pattern: Something Nice", 4 } })
+	ofi.openLoot(questCorpse)
+	local recipe = entryOf(31021)
+	ofi.ns.Session.roll(recipe)
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 40 (1-100)")
+	advance(21)
+	check(not RW.plusMS:GetChecked() and not RW.plusOS:GetChecked(), "the +1 boxes start unticked for every item")
+	check(clickText(ofi, "Award..."), "the loot window's Award... button")
+	check(RW:IsShown(), "opens the roll window, where the +1 is picked")
+	local raiMSq, raiOSq = counts(ofi, "Rai Der")
+	check(clickText(ofi, "Award"), "(award it)")
+	advance(1)
+	check(has(rai, 31021), "the winner gets it")
+	local m3, o3 = counts(ofi, "Rai Der")
+	check(m3 == raiMSq and o3 == raiOSq, "with nothing ticked, no +1")
+	local q = logged(ofi, "rai der", 31021)
+	check(q ~= nil and q.d == 0, "it's in the loot log without a +1")
+	check(lastRaid("goes to Rai Der.") and not lastRaid("+1"), "the raid is told, without a +1")
+	ofi.closeLoot()
+	ofi.openLoot(trash)
 
 	-- Nobody wants it: the disenchanter, from the same window.
 	ofi.ns.Session.roll(ring)
@@ -2202,15 +2256,17 @@ do
 	local ofiMS2, ofiOS2 = counts(ofi, "Ofi Cer")
 	check(ofiMS2 == ofiMS and ofiOS2 == ofiOS and not logged(ofi, "ofi cer", 31004), "(not logged)")
 	ofi.closeLoot()
-	local raiMS1 = counts(ofi, "Rai Der")
+	local raiMS1, raiOS1 = counts(ofi, "Rai Der")
 	ofi.ns.Session.roll(helm)
 	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 30 (1-100)")
 	advance(21)
+	tickPlus(RW.plusOS)
 	check(clickText(ofi, "Award"), "it can be rolled and awarded later")
 	local queued
 	for _, t in ipairs(ofi.ns.Trade.pending()) do if t.itemID == 31004 and t.to == "rai der" then queued = t end end
 	check(queued ~= nil, "awarding it puts it on the trade list")
-	eq(counts(ofi, "Rai Der"), raiMS1 + 1, "with the +1")
+	local raiMS2, raiOS2 = counts(ofi, "Rai Der")
+	check(raiOS2 == raiOS1 + 1 and raiMS2 == raiMS1, "with the +1 that was ticked (OS here, though they rolled MS)")
 	ofi.tradeWith = { "Rai", "Der" }
 	ofi.env.TradeFrame:Show()
 	ofi.fire("TRADE_SHOW")
