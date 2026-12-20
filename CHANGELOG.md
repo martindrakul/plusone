@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.4.0
+
+- **Loot sessions in one window, like Gargul.** The items are on the left; the picked item is on the right with its rolls, ranked by wishlist and +1s as they come in, Start roll / **Stop roll** (ends it early), the MS +1 / OS +1 boxes, Award and Disenchant. After each item it moves on to the next one. The separate Rolls window no longer opens for the loot master
+- **Rolls run 30 seconds** by default (a time you picked yourself is kept), and the last 5 seconds are counted down in chat
+- **The raid is told who's first** when a roll ends (or that it's a tie, or that nobody rolled). You still click Award, so the +1 is yours to pick
+- **Who's answered:** the loot window shows who rolled, who passed and who you're still waiting on, so you know when to stop early. Pass in PlusOne's roll window tells the loot master; rolls typed by hand (`/roll`, `/roll 100`, `/roll 99`) count as usual
+- **Reroll tie:** when players tie for first, only they roll again. Their PlusOne opens the roll window for it; the higher reroll wins
+- **Two of the same item:** the second copy takes the same rolls without the first winner, so the runner-up is first, and the raid is told
+- **New roll window for raiders**, replacing the small loot-roll frame whose text got cut off: the item, who called it, a timer, your +1s, your wishlist place and where you stand for main and off spec, all readable, with Main spec / Off spec / Pass buttons
+- **The disenchanter:** Start session asks who disenchants when nobody is picked, and remembers them for next time. Disenchant asks too if nobody is picked yet
+
+## 3.3.0
+
+- **Data tab: move PlusOne data by hand.** For an officer who won't be online with the rest of you for a while. **Create export** turns everything their PlusOne has (items, +1 changes, undos, resets, guild settings) into one block of text to send, for example in Discord. Another officer pastes it into **Bring in data** and presses **Import**: PlusOne adds only what it doesn't have yet, with every change exactly as it was made, so importing twice or syncing with that officer later never doubles anything. Only changes made by officers are taken; an export from another guild, or a cut-off one, is refused. The rest of the guild gets the new data by syncing. Only those who can change +1s see the tab. Also `/po data`
+
 ## 3.2.1
 
 - **Fixed: syncing could stop completely.** PlusOne fingerprints its data to compare it with other players. When a fingerprint was above about 2.1 billion (it can go up to 4.3 billion), the game's number formatting refused it and PlusOne errored instead: no syncing, no "Who has PlusOne?" answer, and an empty Status on the Settings page. Anyone whose data happened to hit this stopped sending and receiving changes, including guild settings. Update and everyone catches up the next time they're online together

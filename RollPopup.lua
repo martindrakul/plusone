@@ -1,7 +1,9 @@
--- The roll popup: when an item goes up for rolls, guild members get MS, OS and Pass
--- buttons in a frame like Blizzard's own loot roll, so nobody has to remember which
--- /roll range is which. People with Gargul or LootReserve get those addons' roll
--- windows instead, unless they choose otherwise (/po buttons).
+-- The roll window raiders get: when an item goes up for rolls, guild members get a
+-- window with the item, the time left, their +1s, where they stand for main and off
+-- spec, and Main spec / Off spec / Pass buttons, so nobody has to remember which
+-- /roll range is which. Pass tells the loot master. A tie for first opens it again
+-- for the tied players only. People with Gargul or LootReserve get those addons' roll
+-- windows instead, except in a PlusOne loot session (/po buttons).
 
 local _, ns = ...
 
@@ -144,7 +146,7 @@ local function heard(msg, sender, trusted)
 		return
 	end
 	local link, seconds = RollPopup.parseCall(msg)
-	if link then RollPopup.offer(link, seconds) end
+	if link then RollPopup.offer(link, seconds, ns.displayName(sender) or sender) end
 end
 
 ---------------------------------------------------------------------- the frame
@@ -154,23 +156,11 @@ local function quality(itemID, link)
 	return q or tonumber(link and link:match("|cnIQ(%d)")) or 4
 end
 
-local function qualityColor(q)
+local function qualityHex(q, link)
 	local c = ColorManager and ColorManager.GetColorDataForItemQuality and ColorManager.GetColorDataForItemQuality(q)
 	c = c or (ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q])
-	if c and c.r then return c.r, c.g, c.b end
-	return 0.64, 0.21, 0.93
-end
-
-local function borderAtlas(q)
-	if ColorManager and ColorManager.GetAtlasDataForLootBorderItemQuality then
-		return ColorManager.GetAtlasDataForLootBorderItemQuality(q)
-			or ColorManager.GetAtlasDataForLootBorderItemQuality(2)
-	end
-	return LOOT_BORDER_BY_QUALITY and LOOT_BORDER_BY_QUALITY[q] or nil
-end
-
-local function hasAtlas(name)
-	return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+	if c and c.r then return ("%02x%02x%02x"):format(c.r * 255, c.g * 255, c.b * 255) end
+	return (link and link:match("^|cff(%x%x%x%x%x%x)")) or "a335ee"
 end
 
 local function ranges(kind)
@@ -197,44 +187,37 @@ local function showModeMenu(owner)
 	end)
 end
 
--- One of the round buttons, with the art of Blizzard's Need, Greed and Pass.
-local function rollButton(kind, atlas, file, title)
-	local b = CreateFrame("Button", nil, frame)
-	b:SetSize(32, 32)
-	if hasAtlas(atlas .. "-up") then
-		b:SetNormalAtlas(atlas .. "-up")
-		b:SetHighlightAtlas(atlas .. "-highlight", "ADD")
-		b:SetPushedAtlas(atlas .. "-down")
-	else
-		b:SetNormalTexture("Interface\\Buttons\\UI-GroupLoot-" .. file .. "-Up")
-		b:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-" .. file .. "-Highlight", "ADD")
-		b:SetPushedTexture("Interface\\Buttons\\UI-GroupLoot-" .. file .. "-Down")
-	end
-	b:SetScript("OnClick", function() RollPopup.choose(kind) end)
+local WIDTH = 340
+local LABEL_W = 78
+local ROWS = 4
+
+local function rollButton(kind, text)
+	local b = ns.UI.button(frame, text, 106, function() RollPopup.choose(kind) end)
 	ns.UI.tooltip(b, function(tt)
-		tt:AddLine(title)
+		local c = current
 		if kind == "P" then
-			tt:AddLine("Close this without rolling.", 1, 1, 1, true)
+			tt:AddLine("Pass")
+			tt:AddLine("You don't want it. The loot master sees that you passed.", 1, 1, 1, true)
 		else
-			local lo, hi = ranges(kind)
+			local k = (c and c.reroll) or kind
+			local lo, hi = ranges(k)
+			tt:AddLine(c and c.reroll and "Roll again" or ns.kindLabel(k))
 			tt:AddLine(("Rolls %d-%d."):format(lo, hi), 1, 1, 1)
-			if ns.Raid.counting() then
-				local ms, os = ns.Ledger.counts(ns.myKey())
-				tt:AddLine(("You have %s +%d."):format(ns.kindLabel(kind), kind == "M" and ms or os), 0.7, 0.7, 0.7)
-				local order = kind == "M" and current and ns.Wishlist.order(ns.myKey(), current.itemID)
+			if k == "M" and c and not c.reroll and ns.Raid.counting() then
+				local order = ns.Wishlist.order(ns.myKey(), c.itemID)
 				if order then
-					tt:AddLine(("It's #%d on your wishlist, so your MS roll goes ahead of anyone without it."):format(order), 1, 0.82, 0, true)
+					tt:AddLine(("It's #%d on your wishlist, so your main spec roll goes ahead of anyone without it."):format(order), 1, 0.82, 0, true)
 				end
 			end
 		end
-		tt:AddLine("Right-click the frame to choose when it shows up.", 0.5, 0.5, 0.5, true)
+		tt:AddLine("Right-click the window to choose when it shows up.", 0.5, 0.5, 0.5, true)
 	end)
 	return b
 end
 
 local function build()
-	frame = CreateFrame("Frame", "PlusOneRollPopup", UIParent)
-	frame:SetSize(277, 67)
+	frame = CreateFrame("Frame", "PlusOneRollPopup", UIParent, "ButtonFrameTemplate")
+	frame:SetSize(WIDTH, 200)
 	frame:SetFrameStrata("DIALOG")
 	frame:SetToplevel(true)
 	frame:SetClampedToScreen(true)
@@ -249,141 +232,86 @@ local function build()
 	frame:SetScript("OnMouseUp", function(self, button)
 		if button == "RightButton" then showModeMenu(self) end
 	end)
+	frame:SetScript("OnHide", function() current = nil end)
 	local pos = ns.db.ui.rollPopup
 	if pos and pos.point then
 		frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
 	else
-		frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 300)
+		frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 260)
 	end
 	frame:Hide()
 
-	-- The same art as Blizzard's group loot roll.
-	local bg = frame:CreateTexture(nil, "BACKGROUND")
-	bg:SetTexture("Interface\\LootFrame\\LootToast")
-	bg:SetTexCoord(0.28222656, 0.55273438, 0.30859375, 0.57031250)
-	bg:SetAllPoints()
-	frame.border = frame:CreateTexture(nil, "BORDER")
-	frame.border:SetTexture("Interface\\LootFrame\\LootToast")
-	frame.border:SetTexCoord(0.00097656, 0.28027344, 0.43750000, 0.73437500)
-	frame.border:SetSize(286, 76)
-	frame.border:SetPoint("CENTER")
-
-	local item = CreateFrame("Button", nil, frame)
-	item:SetSize(34, 34)
-	item:SetPoint("TOPLEFT", 10, -11)
-	frame.icon = item:CreateTexture(nil, "ARTWORK")
-	frame.icon:SetAllPoints()
-	frame.iconBorder = item:CreateTexture(nil, "OVERLAY")
-	frame.iconBorder:SetSize(42, 42)
-	frame.iconBorder:SetPoint("CENTER", 0, -2)
-	item:SetScript("OnEnter", function(self)
+	-- The portrait is the item: hover for its tooltip, shift-click to link it.
+	frame.item = CreateFrame("Button", nil, frame)
+	frame.item:SetPoint("TOPLEFT", -4, 6)
+	frame.item:SetSize(58, 58)
+	frame.item:SetFrameLevel(frame:GetFrameLevel() + 500)
+	frame.item:SetScript("OnEnter", function(self)
 		if not current then return end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetHyperlink(current.itemID and ("item:" .. current.itemID) or current.link)
 		GameTooltip:Show()
 	end)
-	item:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	item:SetScript("OnClick", function()
+	frame.item:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	frame.item:SetScript("OnClick", function()
 		if current and HandleModifiedItemClick then HandleModifiedItemClick(current.link) end
 	end)
 
-	frame.name = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-	frame.name:SetSize(125, 26)
-	frame.name:SetPoint("TOPLEFT", 60, -10)
-	frame.name:SetJustifyH("LEFT")
-	frame.name:SetJustifyV("MIDDLE")
-	if frame.name.SetMaxLines then frame.name:SetMaxLines(2) end
-
-	frame.plus = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	frame.plus:SetPoint("TOPLEFT", 60, -39)
-	frame.plus:SetWidth(130)
-	frame.plus:SetJustifyH("LEFT")
-	frame.plus:SetWordWrap(false)
-
-	-- Laid out like Blizzard's: Need and Pass on top, Greed under Need.
-	frame.ms = rollButton("M", "lootroll-toast-icon-need", "Dice", "Main spec")
-	frame.ms:SetPoint("TOPLEFT", 202, -7)
-	frame.pass = rollButton("P", "lootroll-toast-icon-pass", "Pass", "Pass")
-	frame.pass:SetPoint("LEFT", frame.ms, "RIGHT", 6, 2)
-	frame.os = rollButton("O", "lootroll-toast-icon-greed", "Coin", "Off spec")
-	frame.os:SetPoint("TOP", frame.ms, "BOTTOM", 0, 5)
-
-	-- Under the toast: your wishlist and where you stand for main and off spec.
-	frame.info = CreateFrame("Frame", nil, frame)
-	frame.info:SetSize(277, 50)
-	frame.info:SetPoint("TOP", frame, "BOTTOM", 0, 2)
-	local infoBg = frame.info:CreateTexture(nil, "BACKGROUND")
-	infoBg:SetAllPoints()
-	infoBg:SetColorTexture(0, 0, 0, 0.75)
-	local function infoLine(anchor, y)
-		local fs = frame.info:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-		fs:SetPoint("TOPLEFT", anchor or frame.info, anchor and "BOTTOMLEFT" or "TOPLEFT", anchor and 0 or 10, y)
-		fs:SetWidth(257)
-		fs:SetJustifyH("LEFT")
-		fs:SetWordWrap(false)
-		return fs
-	end
-	frame.wish = infoLine(nil, -6)
-	frame.msLine = infoLine(frame.wish, -3)
-	frame.osLine = infoLine(frame.msLine, -3)
-
+	-- Under the title: what this is, and the time left.
+	frame.status = ns.UI.label(frame, "GameFontHighlightSmall")
+	frame.status:SetPoint("TOPLEFT", 64, -30)
+	frame.status:SetPoint("RIGHT", frame, "RIGHT", -12, 0)
 	frame.timer = CreateFrame("StatusBar", nil, frame)
-	frame.timer:SetSize(190, 8)
-	frame.timer:SetPoint("BOTTOMLEFT", 3, 2)
+	frame.timer:SetPoint("TOPLEFT", 64, -46)
+	frame.timer:SetPoint("RIGHT", frame, "RIGHT", -12, 0)
+	frame.timer:SetHeight(10)
 	frame.timer:SetStatusBarTexture("Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
-	frame.timer:SetStatusBarColor(1, 1, 0)
+	frame.timer:SetStatusBarColor(1, 0.82, 0)
 	local timerBg = frame.timer:CreateTexture(nil, "BACKGROUND")
 	timerBg:SetAllPoints()
-	timerBg:SetColorTexture(0, 0, 0)
+	timerBg:SetColorTexture(0, 0, 0, 0.6)
 
-	frame:SetScript("OnUpdate", function()
+	-- Label and value rows in the inset; values wrap instead of being cut off.
+	frame.labels, frame.values = {}, {}
+	for i = 1, ROWS do
+		local l = frame.Inset:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+		l:SetJustifyH("LEFT")
+		l:SetWidth(LABEL_W)
+		local v = frame.Inset:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		v:SetJustifyH("LEFT")
+		v:SetJustifyV("TOP")
+		v:SetWordWrap(true)
+		v:SetWidth(WIDTH - LABEL_W - 40)
+		if i == 1 then
+			v:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", LABEL_W + 14, -10)
+		else
+			v:SetPoint("TOPLEFT", frame.values[i - 1], "BOTTOMLEFT", 0, -6)
+		end
+		l:SetPoint("TOPLEFT", v, "TOPLEFT", -LABEL_W - 4, 0)
+		frame.labels[i], frame.values[i] = l, v
+	end
+	frame.plus, frame.wish, frame.msLine, frame.osLine = frame.values[1], frame.values[2], frame.values[3], frame.values[4]
+
+	frame.ms = rollButton("M", "Main spec")
+	frame.ms:SetPoint("BOTTOMLEFT", 6, 4)
+	frame.os = rollButton("O", "Off spec")
+	frame.os:SetPoint("LEFT", frame.ms, "RIGHT", 2, 0)
+	frame.pass = rollButton("P", "Pass")
+	frame.pass:SetPoint("BOTTOMRIGHT", -6, 4)
+
+	frame:SetScript("OnUpdate", function(self, elapsed)
 		if not current then return end
 		local left = current.expires - GetTime()
 		if left <= 0 then
 			RollPopup.close()
 			return
 		end
+		self.tick = (self.tick or 0) + elapsed
+		if self.tick < 0.2 then return end
+		self.tick = 0
 		if current.seconds then frame.timer:SetValue(left) end
+		RollPopup.refreshStatus()
 	end)
-end
-
-function RollPopup.refresh()
-	if not frame or not current then return end
-	local q = quality(current.itemID, current.link)
-	local r, g, b = qualityColor(q)
-	frame.icon:SetTexture(ns.UI.itemIcon(current.itemID) or 134400)
-	local atlas = borderAtlas(q)
-	if atlas then frame.iconBorder:SetAtlas(atlas) end
-	frame.iconBorder:SetShown(atlas ~= nil)
-	frame.name:SetText(current.link:match("|h%[(.-)%]|h") or "")
-	frame.name:SetVertexColor(r, g, b)
-	frame.border:SetVertexColor(r, g, b)
-	local lines = {}
-	if ns.Raid.counting() then
-		local ms, os = ns.Ledger.counts(ns.myKey())
-		frame.plus:SetText(("Your +1s:  |cffffffffMS +%d   OS +%d|r"):format(ms, os))
-		if ns.Wishlist.enabled() then
-			local order = current.itemID and ns.Wishlist.order(ns.myKey(), current.itemID)
-			lines[#lines + 1] = order and ("|cffffd100On your wishlist: #%d on your list|r"):format(order)
-				or "|cff999999Not on your wishlist|r"
-		end
-		lines[#lines + 1] = "Main spec: " .. RollPopup.standingText("M")
-		lines[#lines + 1] = "Off spec: " .. RollPopup.standingText("O") .. " |cff999999(after main spec)|r"
-	else
-		frame.plus:SetText("|cff999999No +1s in this raid|r")
-		lines[1] = "No +1s in this raid: main spec first,"
-		lines[2] = "then the highest roll wins."
-	end
-	-- The lines under the toast, top down; the strip fits however many there are.
-	frame.wish:SetText(lines[1] or "")
-	frame.msLine:SetText(lines[2] or "")
-	frame.osLine:SetText(lines[3] or "")
-	frame.info:SetHeight(12 + 15 * #lines)
-	frame.timer:SetShown(current.seconds ~= nil)
-	if current.seconds then
-		frame.timer:SetMinMaxValues(0, current.seconds)
-		frame.timer:SetValue(math.max(0, current.expires - GetTime()))
-	end
 end
 
 local function ordinal(n)
@@ -396,32 +324,106 @@ local function ordinal(n)
 	return n .. "th"
 end
 
--- "2nd in line" or "3rd in line, tied with 2 (the roll decides)".
+-- "2nd in line" or "3rd in line, tied with 2: the roll decides".
 function RollPopup.standingText(kind)
 	local place, level = ns.Rolls.standing(ns.myKey(), current and current.itemID, kind)
-	local text = ("|cffffffff%s in line|r"):format(ordinal(place))
-	if level > 0 then text = text .. (", tied with %d (the roll decides)"):format(level) end
+	local text = ("%s in line"):format(ordinal(place))
+	if level > 0 then text = text .. (", tied with %d: the roll decides"):format(level) end
 	return text
+end
+
+function RollPopup.refreshStatus()
+	if not frame or not current then return end
+	local who = current.fromName and ("from " .. current.fromName) or ""
+	local what = current.reroll and "|cffff4040Tie for first: roll again|r" or "Roll for this item"
+	if current.preview then what = "Preview: the buttons don't roll" end
+	local left = current.seconds and ("   |cffffffff%ds left|r"):format(math.max(0, math.ceil(current.expires - GetTime()))) or ""
+	frame.status:SetText(("%s %s%s"):format(what, who ~= "" and ("|cff999999" .. who .. "|r") or "", left))
+end
+
+function RollPopup.refresh()
+	if not frame or not current then return end
+	local c = current
+	local q = quality(c.itemID, c.link)
+	frame:SetPortraitToAsset(ns.UI.itemIcon(c.itemID) or 134400)
+	frame:SetTitle(("|cff%s%s|r"):format(qualityHex(q, c.link), c.link:match("|h%[(.-)%]|h") or "Item"))
+	RollPopup.refreshStatus()
+
+	local rows = {}
+	if c.reroll then
+		local lo, hi = ranges(c.reroll)
+		rows[#rows + 1] = { "Tie", ("You tied for first with %s. Roll again (%d-%d): the higher reroll wins it."):format(ns.kindLabel(c.reroll), lo, hi) }
+	elseif ns.Raid.counting() then
+		local ms, os = ns.Ledger.counts(ns.myKey())
+		rows[#rows + 1] = { "Your +1s", ("MS +%d     OS +%d"):format(ms, os) }
+		if ns.Wishlist.enabled() then
+			local order = c.itemID and ns.Wishlist.order(ns.myKey(), c.itemID)
+			rows[#rows + 1] = { "Wishlist", order and ("|cffffd100#%d on your list:|r your main spec roll goes first"):format(order)
+				or "|cff999999Not on your list|r" }
+		end
+		rows[#rows + 1] = { "Main spec", RollPopup.standingText("M") }
+		rows[#rows + 1] = { "Off spec", RollPopup.standingText("O") .. " |cff999999(after main spec)|r" }
+	else
+		rows[#rows + 1] = { "Your +1s", "|cff999999Not counted in this raid|r" }
+		rows[#rows + 1] = { "Who wins", "Main spec first, then the highest roll." }
+	end
+	local height = 0
+	for i = 1, ROWS do
+		local r = rows[i]
+		frame.labels[i]:SetText(r and r[1] or "")
+		frame.values[i]:SetText(r and r[2] or "")
+		frame.labels[i]:SetShown(r ~= nil)
+		frame.values[i]:SetShown(r ~= nil)
+		if r then height = height + math.max(14, frame.values[i]:GetStringHeight() or 14) + 6 end
+	end
+	-- The rows by what they say: +1s, wishlist, main spec, off spec.
+	frame.plus, frame.wish, frame.msLine, frame.osLine = nil, nil, nil, nil
+	for i, r in ipairs(rows) do
+		if r[1] == "Your +1s" or r[1] == "Tie" then frame.plus = frame.values[i] end
+		if r[1] == "Wishlist" then frame.wish = frame.values[i] end
+		if r[1] == "Main spec" or r[1] == "Who wins" then frame.msLine = frame.values[i] end
+		if r[1] == "Off spec" then frame.osLine = frame.values[i] end
+	end
+	-- Title and timer, the rows, then the buttons.
+	frame:SetHeight(60 + 10 + height + 8 + 30)
+
+	frame.timer:SetShown(c.seconds ~= nil)
+	if c.seconds then
+		frame.timer:SetMinMaxValues(0, c.seconds)
+		frame.timer:SetValue(math.max(0, c.expires - GetTime()))
+	end
+	if c.reroll then
+		local lo, hi = ranges(c.reroll)
+		frame.ms:SetText(("Roll again (%d-%d)"):format(lo, hi))
+		frame.ms:SetWidth(160)
+		frame.os:Hide()
+	else
+		frame.ms:SetText("Main spec")
+		frame.ms:SetWidth(106)
+		frame.os:Show()
+	end
 end
 
 ---------------------------------------------------------------------- showing and answering
 
-function RollPopup.open(link, seconds, preview)
+function RollPopup.open(link, seconds, preview, opts)
 	if not ns.db then return end
 	if not frame then build() end
 	local now = GetTime()
+	opts = opts or {}
 	current = {
 		link = link, itemID = ns.Rolls.itemIDFromLink(link), started = now,
 		seconds = seconds, expires = now + (seconds or NO_TIMER_SECONDS), preview = preview,
+		reroll = opts.reroll, fromName = opts.fromName,
 	}
-	RollPopup.refresh()
 	frame:Show()
+	RollPopup.refresh()
 	PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
 end
 
 -- A roll call was heard: show the buttons, unless it repeats one already up or
 -- already answered (Gargul's warning plus the loot master's own, say).
-function RollPopup.offer(link, seconds)
+function RollPopup.offer(link, seconds, fromName)
 	if not RollPopup.wanted() then return false end
 	local now = GetTime()
 	if answered[link] and now < answered[link] then return false end
@@ -432,13 +434,24 @@ function RollPopup.offer(link, seconds)
 		end
 		return true
 	end
-	RollPopup.open(link, seconds)
+	RollPopup.open(link, seconds, nil, { fromName = fromName })
+	return true
+end
+
+-- The loot master says we tied for first: roll again, in the range we rolled.
+function RollPopup.reroll(itemID, seconds, kind)
+	if not ns.db or not ns.inGroup() then return false end
+	local link = ns.itemLink(itemID) or ("|cffa335ee|Hitem:%d::::::::|h[item %d]|h|r"):format(itemID, itemID)
+	answered[link] = nil
+	local info = ns.Session.info()
+	RollPopup.open(link, seconds, nil, { reroll = kind == "O" and "O" or "M", fromName = info and info.mlName })
 	return true
 end
 
 function RollPopup.choose(kind)
 	local c = current
 	if not c then return end
+	if c.reroll and kind ~= "P" then kind = c.reroll end
 	if kind == "M" or kind == "O" then
 		local lo, hi = ranges(kind)
 		if c.preview then
@@ -446,6 +459,8 @@ function RollPopup.choose(kind)
 		elseif RandomRoll then
 			RandomRoll(lo, hi)
 		end
+	elseif kind == "P" and not c.preview and ns.Session.active() and not ns.Session.isLootMaster() then
+		ns.Session.sendPass(c.itemID)
 	end
 	if not c.preview then answered[c.link] = c.expires end
 	RollPopup.close()

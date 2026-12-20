@@ -3,7 +3,7 @@
 -- Run: lua5.1 tests/sim.lua .
 
 local ADDON_DIR = arg[1] or "."
-local FILES = { "Libs/LibStub/LibStub.lua", "Libs/LibDeflate/LibDeflate.lua", "Core.lua", "Guild.lua", "Ledger.lua", "Comm.lua", "Sync.lua", "Raid.lua", "Rolls.lua", "Gargul.lua", "Wishlist.lua", "TMBImport.lua", "LootSession.lua", "Trade.lua",
+local FILES = { "Libs/LibStub/LibStub.lua", "Libs/LibDeflate/LibDeflate.lua", "Core.lua", "Guild.lua", "Ledger.lua", "Comm.lua", "Sync.lua", "Raid.lua", "Rolls.lua", "Gargul.lua", "Wishlist.lua", "TMBImport.lua", "Transfer.lua", "LootSession.lua", "Trade.lua",
 	"UI.lua", "AddItem.lua", "RollWindow.lua", "RollPopup.lua", "LootWindow.lua", "Commands.lua" }
 
 ---------------------------------------------------------------- clock & timers
@@ -1588,7 +1588,7 @@ do
 	local main = ofi.env.PlusOneFrame
 	if not main:IsShown() then po("") end
 	check(main:IsShown(), "window open")
-	check(#rawget(main, "Tabs") == 5, "five tabs along the bottom")
+	check(#rawget(main, "Tabs") == 6, "six tabs along the bottom")
 	ofi.ns.UI.selectTab("standings")
 	ofi.ns.UI.state.filter = "guild"
 	ofi.ns.UI.refresh()
@@ -1636,6 +1636,15 @@ do
 	mem.ns.UI.selectTab("settings")
 	check(not tab(mem, 5):IsShown(), "members don't see the Settings tab")
 	eq(mem.ns.UI.state.tab, "standings", "and can't open it")
+	ofi.ns.UI.refresh()
+	check(tab(ofi, 6):IsShown(), "officers see the Data tab")
+	mem.ns.UI.selectTab("data")
+	check(not tab(mem, 6):IsShown(), "members don't see the Data tab")
+	eq(mem.ns.UI.state.tab, "standings", "and can't open it")
+	mem.env.SlashCmdList.PLUSONE("data")
+	check(printedContains(mem, "Only those who can change +1s can export"), "/po data tells members why")
+	check(not mem.ns.Transfer.export(), "members can't export")
+	check(not mem.ns.Transfer.import("PLUSONE1:abc"), "nor import")
 	for _, t in ipairs({ "loot", "history" }) do
 		ofi.ns.UI.selectTab(t)
 		mem.ns.UI.selectTab(t)
@@ -1692,7 +1701,7 @@ do
 	check(not up(mem), "someone with Gargul gets Gargul's own window instead")
 	check(not up(ofi), "and so does the loot master")
 	eq(rai.ns.RollPopup.current().seconds, 30, "with Gargul's 30 seconds on the timer")
-	eq(popup(rai).name:GetText(), "Cloak of Tests", "the item is named")
+	check((popup(rai)._title or ""):find("Cloak of Tests", 1, true) ~= nil, "the item is named in the title")
 	local ms, os = rai.ns.Ledger.counts("rai der")
 	check(popup(rai).plus:GetText():find(("MS +%d"):format(ms), 1, true) ~= nil
 		and popup(rai).plus:GetText():find(("OS +%d"):format(os), 1, true) ~= nil, "and your own +1s are on it")
@@ -1766,7 +1775,7 @@ do
 	rai.ns.Raid.choose(false)
 	advance(2)
 	rw("You have 30 seconds to roll on " .. RING)
-	check(popup(rai).plus:GetText():find("No +1s", 1, true) ~= nil, "a raid without +1s says so instead of the counts")
+	check(popup(rai).plus:GetText():find("Not counted", 1, true) ~= nil, "a raid without +1s says so instead of the counts")
 	rai.ns.Raid.choose(true)
 	advance(2)
 	closeAll()
@@ -1912,8 +1921,8 @@ do
 	-- The roll buttons tell you your place.
 	ofi.fire("CHAT_MSG_RAID_WARNING", "x", "Ofi Cer")
 	rai.fire("CHAT_MSG_RAID_WARNING", "You have 30 seconds to roll on " .. link(30001, "Cloak of Tests"), "Ofi Cer")
-	check(rai.env.PlusOneRollPopup and rai.env.PlusOneRollPopup.wish:GetText():find("On your wishlist: #", 1, true) ~= nil,
-		"the roll buttons say it's on your wishlist")
+	check(rai.env.PlusOneRollPopup and rai.env.PlusOneRollPopup.wish:GetText():find("on your list", 1, true) ~= nil,
+		"the roll window says it's on your wishlist")
 	check(rai.env.PlusOneRollPopup.msLine:GetText():find("1st in line", 1, true) ~= nil,
 		"and that puts you 1st in line for main spec")
 	rai.ns.RollPopup.close()
@@ -2056,12 +2065,6 @@ do
 		return nil
 	end
 	local function lastRaid(text) return (ofi.raidChat[#ofi.raidChat] or ""):find(text, 1, true) ~= nil end
-	local function clickText(c, text)
-		for _, f in ipairs(c.frames) do
-			if f._text == text and f:IsShown() and f._scripts.OnClick then f._scripts.OnClick(f) return true end
-		end
-		return false
-	end
 	if not rai.online then
 		local db = rai.env.PlusOneDB
 		clients["rai der"] = nil
@@ -2153,33 +2156,61 @@ do
 	eq(#ofi.ns.Session.items(), 3, "looting the corpse again doesn't add them twice")
 	check(not mem.env.PlusOneLootFrame or not mem.env.PlusOneLootFrame:IsShown(), "raiders don't get the loot window")
 
-	-- Roll it off.
-	ofi.ns.Session.roll(cloak)
-	check(lastRaid("You have 20 seconds to roll on"), "rolls open with a raid warning and a timer")
-	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[#ofi.raidChat], "Ofi Cer") end
-	check(mem.env.PlusOneRollPopup and mem.env.PlusOneRollPopup:IsShown(), "raiders get the roll buttons, even with Gargul installed")
-	local pop = rai.env.PlusOneRollPopup
-	check(pop.msLine:GetText():find("in line", 1, true) ~= nil, "the roll buttons say where you stand for main spec")
-	check(pop.osLine:GetText():find("Off spec", 1, true) ~= nil, "and for off spec")
-	rai.env.PlusOneRollPopup.ms:Click()
-	boa.env.PlusOneRollPopup.os:Click()
-	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 55 (1-100)")
-	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 90 (1-99)")
-	advance(21)
-	check(lastRaid("Stop your rolls!"), "and close with Stop your rolls!")
-	eq(cloak.state, "rolled", "the item is rolled")
-	local ms0 = counts(ofi, "Rai Der")
-	local RW = ofi.env.PlusOneRollFrame
+	-- Roll it off, all in the loot window.
+	local LW = ofi.env.PlusOneLootFrame
+	local P = LW.panel
 	local function tickPlus(box)
 		box:SetChecked(not box:GetChecked())
 		box._scripts.OnClick(box)
 	end
-	check(RW.plusRow:IsShown() and not RW.plusMS:GetChecked() and not RW.plusOS:GetChecked(),
-		"the roll window offers MS +1 and OS +1 for the winner, nothing ticked")
-	tickPlus(RW.plusOS)
-	tickPlus(RW.plusMS)
-	check(RW.plusMS:GetChecked() and not RW.plusOS:GetChecked(), "only one of them can be ticked")
-	check(clickText(ofi, "Award"), "the roll window has Award")
+	local function chatSince(n, text)
+		for i = n + 1, #ofi.raidChat do if ofi.raidChat[i]:find(text, 1, true) then return true end end
+		return false
+	end
+	ofi.ns.LootWindow.select(cloak)
+	eq(ofi.ns.LootWindow.selected(), cloak, "picking an item shows it on the right of the loot window")
+	check(P.rollBtn:IsShown() and P.rollBtn:GetText() == "Start roll", "with Start roll")
+	local chat0 = #ofi.raidChat
+	ofi.ns.RollWindow.hide()
+	P.rollBtn:Click()
+	check(chatSince(chat0, "You have 30 seconds to roll on"), "rolls open with a raid warning and 30 seconds")
+	eq(P.rollBtn:GetText(), "Stop roll", "the button turns into Stop roll")
+	check(not (ofi.env.PlusOneRollFrame and ofi.env.PlusOneRollFrame:IsShown()), "the rolls are in the loot window, not a second window")
+	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[chat0 + 1], "Ofi Cer") end
+	check(mem.env.PlusOneRollPopup and mem.env.PlusOneRollPopup:IsShown(), "raiders get the roll window, even with Gargul installed")
+	local pop = rai.env.PlusOneRollPopup
+	check(pop.msLine:GetText():find("in line", 1, true) ~= nil, "it says where you stand for main spec")
+	check(pop.osLine:GetText():find("after main spec", 1, true) ~= nil, "and for off spec")
+	check(pop.status:GetText():find("30s left", 1, true) ~= nil and pop.status:GetText():find("Ofi Cer", 1, true) ~= nil,
+		"who called it and the time left")
+	check(P.answers:GetText():find("Waiting on 4", 1, true) ~= nil, "the loot master sees who hasn't answered")
+	check(not ofi.ns.Session.give(cloak, "boa woa", "M", true, "pick") and printedContains(ofi, "Rolls are still open for"),
+		"nothing is handed out while its rolls are open")
+	rai.env.PlusOneRollPopup.ms:Click()
+	boa.env.PlusOneRollPopup.os:Click()
+	so.env.PlusOneRollPopup.pass:Click()
+	advance(1)
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 55 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 90 (1-99)")
+	check(P.answers:GetText():find("Rolled 2", 1, true) ~= nil and P.answers:GetText():find("Passed 1", 1, true) ~= nil,
+		"rolls and passes are counted")
+	check(P.answers:GetText():find("Waiting on 1: Mem Ber", 1, true) ~= nil, "and it names who it's still waiting on")
+	mem.env.PlusOneRollPopup.pass:Click()
+	advance(1)
+	check(P.answers:GetText():find("Everyone has answered", 1, true) ~= nil, "once everyone has, it says so")
+	advance(30)
+	check(chatSince(chat0, "5 seconds left to roll!"), "the last seconds are counted down")
+	check(chatSince(chat0, "Stop your rolls!"), "the roll closes with Stop your rolls!")
+	check(lastRaid("PlusOne: Rai Der wins") and lastRaid("MS 55"), "then the raid is told who's first")
+	eq(cloak.state, "rolled", "the item is rolled")
+	local ms0 = counts(ofi, "Rai Der")
+	check(P.plusRow:IsShown() and not P.plusMS:GetChecked() and not P.plusOS:GetChecked(),
+		"the loot window offers MS +1 and OS +1 for the winner, nothing ticked")
+	tickPlus(P.plusOS)
+	tickPlus(P.plusMS)
+	check(P.plusMS:GetChecked() and not P.plusOS:GetChecked(), "only one of them can be ticked")
+	check(LW.award:IsShown() and LW.award:IsEnabled(), "Award is ready")
+	LW.award:Click()
 	advance(1)
 	check(has(rai, 31001), "Award gives it to the winner straight from the corpse")
 	eq(ofi.gave[#ofi.gave] and ofi.gave[#ofi.gave].i, 3, "(to the right player)")
@@ -2187,19 +2218,26 @@ do
 	check(logged(ofi, "rai der", 31001) ~= nil, "and in the loot log")
 	check(lastRaid("goes to Rai Der (MS +1)"), "the raid is told")
 	eq(cloak.state, "given", "it's done")
+	local nextUp = ofi.ns.LootWindow.selected()
+	check(nextUp ~= nil and nextUp ~= cloak and not nextUp.done, "the loot window moves on to the next item")
 
-	-- A recipe or a quest item: nothing ticked, no +1.
+	-- A recipe or a quest item: nothing ticked, no +1. Stopped early.
 	local questCorpse = corpse({ { 31021, "Pattern: Something Nice", 4 } })
 	ofi.openLoot(questCorpse)
 	local recipe = entryOf(31021)
-	ofi.ns.Session.roll(recipe)
+	ofi.ns.LootWindow.select(recipe)
+	P.rollBtn:Click()
 	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 40 (1-100)")
-	advance(21)
-	check(not RW.plusMS:GetChecked() and not RW.plusOS:GetChecked(), "the +1 boxes start unticked for every item")
-	check(clickText(ofi, "Award..."), "the loot window's Award... button")
-	check(RW:IsShown(), "opens the roll window, where the +1 is picked")
+	advance(2)
+	chat0 = #ofi.raidChat
+	P.rollBtn:Click()
+	check(chatSince(chat0, "Stop your rolls!") and recipe.state == "rolled", "Stop roll ends the roll early")
+	check(lastRaid("PlusOne: Rai Der wins"), "and the raid is told who's first")
+	advance(30)
+	check(not chatSince(chat0, "seconds left"), "no countdown after it was stopped")
+	check(not P.plusMS:GetChecked() and not P.plusOS:GetChecked(), "the +1 boxes start unticked for every item")
 	local raiMSq, raiOSq = counts(ofi, "Rai Der")
-	check(clickText(ofi, "Award"), "(award it)")
+	LW.award:Click()
 	advance(1)
 	check(has(rai, 31021), "the winner gets it")
 	local m3, o3 = counts(ofi, "Rai Der")
@@ -2211,10 +2249,14 @@ do
 	ofi.openLoot(trash)
 
 	-- Nobody wants it: the disenchanter, from the same window.
-	ofi.ns.Session.roll(ring)
-	advance(21)
+	ofi.ns.LootWindow.select(ring)
+	P.rollBtn:Click()
+	check(not ofi.ns.Session.roll(green) and printedContains(ofi, "Rolls are still open for"), "one roll at a time")
+	advance(31)
+	check(lastRaid("PlusOne: nobody rolled on"), "nobody rolling is announced too")
 	local deMS, deOS = counts(ofi, "So Cial")
-	check(clickText(ofi, "Disenchant"), "the roll window has Disenchant")
+	check(LW.de:IsShown() and LW.de:IsEnabled(), "Disenchant is ready")
+	LW.de:Click()
 	advance(1)
 	check(has(so, 31002), "it goes to the disenchanter")
 	local m2, o2 = counts(ofi, "So Cial")
@@ -2224,6 +2266,91 @@ do
 	advance(5)
 	local deOnRai = logged(rai, "so cial", 31002)
 	check(deOnRai ~= nil and rai.ns.Ledger.isDisenchant(deOnRai), "everyone's loot log shows it as disenchanted")
+
+	-- A tie for first: only the tied players roll again.
+	ofi.ns.Raid.choose(false)
+	advance(2)
+	local tieCorpse = corpse({ { 31030, "Trinket of Ties" } })
+	ofi.openLoot(tieCorpse)
+	local trinket = entryOf(31030)
+	ofi.ns.Session.roll(trinket)
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 77 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 77 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Mem Ber rolls 20 (1-100)")
+	ofi.ns.Session.stopRoll(trinket)
+	check(lastRaid("is a tie between"), "a tie for first is announced")
+	check(P.reroll:IsShown(), "and Reroll tie shows up")
+	check(LW.award:IsEnabled(), "(Award still works, if you'd rather pick)")
+	for _, c in ipairs(raiders) do c.ns.RollPopup.close() end
+	chat0 = #ofi.raidChat
+	P.reroll:Click()
+	advance(1)
+	check(chatSince(chat0, "roll again (15 seconds)"), "the raid is told who rerolls")
+	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[chat0 + 1], "Ofi Cer") end
+	check(rai.env.PlusOneRollPopup:IsShown() and rai.ns.RollPopup.current().reroll == "M", "the tied players get the roll window again")
+	check(rai.env.PlusOneRollPopup.plus:GetText():find("You tied for first", 1, true) ~= nil, "saying why")
+	check(not mem.env.PlusOneRollPopup:IsShown() and not so.env.PlusOneRollPopup:IsShown(), "nobody else gets it")
+	check(P.answers:GetText():find("Waiting on 2", 1, true) ~= nil, "the loot master waits on the tied players only")
+	rai.env.PlusOneRollPopup.ms:Click()
+	eq(rai.rolls[#rai.rolls], "1-100", "they reroll in the range they tied in")
+	ofi.fire("CHAT_MSG_SYSTEM", "Mem Ber rolls 99 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 30 (1-100)")
+	boa.env.PlusOneRollPopup.pass:Click()
+	advance(1)
+	check(P.answers:GetText():find("Everyone has answered", 1, true) ~= nil, "passing on a reroll counts as an answer")
+	advance(15)
+	check(lastRaid("PlusOne: Rai Der wins") and lastRaid("reroll 30"), "the reroll decides it")
+	local tr = ofi.ns.Session.ranked(trinket)
+	check(tr[1].key == "rai der" and tr[2].key == "boa woa", "the higher reroll wins, though Boa rolled first")
+	check(tr[3].key == "mem ber" and tr[3].reroll == nil, "Mem wasn't in the tie, so Mem's roll during the reroll doesn't count")
+	LW.award:Click()
+	advance(1)
+	check(has(rai, 31030), "(awarded)")
+	ofi.ns.Raid.choose(true)
+	advance(2)
+
+	-- Two of the same item: the second goes to the runner-up from the same rolls.
+	ofi.closeLoot()
+	local twins = corpse({ { 31040, "Twin Blade" }, { 31040, "Twin Blade" } })
+	ofi.openLoot(twins)
+	local copies = {}
+	for _, e in ipairs(ofi.ns.Session.items()) do if e.itemID == 31040 then copies[#copies + 1] = e end end
+	eq(#copies, 2, "both copies are listed")
+	ofi.ns.Session.roll(copies[1])
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 80 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Mem Ber rolls 60 (1-100)")
+	ofi.ns.Session.stopRoll(copies[1])
+	local twinList = ofi.ns.Session.ranked(copies[1])
+	local firstKey, secondKey = twinList[1].key, twinList[2].key
+	LW.award:Click()
+	advance(1)
+	check(has(firstKey == "boa woa" and boa or mem, 31040), "the first copy goes to the winner")
+	check(copies[2].rolls == copies[1].rolls and copies[2].state == "rolled", "the second copy takes the same rolls")
+	eq(ofi.ns.Session.ranked(copies[2])[1].key, secondKey, "without the winner, so the runner-up is first")
+	check(lastRaid("is next in line"), "the raid is told who's next")
+	eq(ofi.ns.LootWindow.selected(), copies[2], "and the loot window shows the second copy")
+	LW.award:Click()
+	advance(1)
+	check(has(secondKey == "boa woa" and boa or mem, 31040), "the second copy goes to the runner-up")
+	ofi.closeLoot()
+
+	-- Rolls typed by hand, as from someone without PlusOne: /roll, /roll 100, /roll 99.
+	local handCorpse = corpse({ { 31050, "Staff of Typing" } })
+	ofi.openLoot(handCorpse)
+	local staff = entryOf(31050)
+	ofi.ns.Session.roll(staff)
+	ofi.fire("CHAT_MSG_SYSTEM", "Mem Ber rolls 12 (1-100)")
+	ofi.fire("CHAT_MSG_SYSTEM", "So Cial rolls 70 (1-99)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 40 (1-50)")
+	local typed = ofi.ns.Session.ranked(staff)
+	check(typed[1].key == "mem ber" and typed[1].kind == "M", "/roll and /roll 100 count as main spec")
+	check(typed[2].key == "so cial" and typed[2].kind == "O", "/roll 99 counts as off spec")
+	check(typed[3].key == "boa woa" and typed[3].kind == nil, "another range is listed last and doesn't win")
+	check(P.answers:GetText():find("Rolled 3", 1, true) ~= nil, "typed rolls count as answers")
+	ofi.ns.Session.stopRoll(staff)
+	check(lastRaid("PlusOne: Mem Ber wins"), "and the raid is told who's first")
+	ofi.closeLoot()
+	ofi.openLoot(trash)
 
 	-- Straight to the disenchanter from the loot window, without a roll.
 	local deRow
@@ -2296,9 +2423,11 @@ do
 	local raiMS1, raiOS1 = counts(ofi, "Rai Der")
 	ofi.ns.Session.roll(helm)
 	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 30 (1-100)")
-	advance(21)
-	tickPlus(RW.plusOS)
-	check(clickText(ofi, "Award"), "it can be rolled and awarded later")
+	advance(31)
+	eq(ofi.ns.LootWindow.selected(), helm, "(the loot window shows it)")
+	tickPlus(P.plusOS)
+	LW.award:Click()
+	check(helm.state == "given", "it can be rolled and awarded later")
 	local queued
 	for _, t in ipairs(ofi.ns.Trade.pending()) do if t.itemID == 31004 and t.to == "rai der" then queued = t end end
 	check(queued ~= nil, "awarding it puts it on the trade list")
@@ -2407,10 +2536,27 @@ do
 	ofi.ns.Session.start()
 	advance(3)
 	check(boa.ns.Session.active(), "(a new one)")
+	eq(ofi.ns.Session.disenchanter(), "so cial", "a new session picks last time's disenchanter")
 	ofi.ns.Session.stop()
 	advance(3)
 	check(not boa.ns.Session.active(), "ending the session reaches everyone")
 	check(printedContains(boa, "Ofi Cer ended the loot session"), "with a message")
+
+	-- No disenchanter yet: Start session asks who disenchants.
+	ofi.ns.db.settings.lastDE = nil
+	ofi.ns.LootWindow.show()
+	local LWs = ofi.env.PlusOneLootFrame
+	ofi.menu = nil
+	LWs.toggle:Click()
+	check(not ofi.ns.Session.active() and ofi.menu and ofi.menu:find("Who disenchants?") ~= nil,
+		"Start session asks who disenchants first")
+	ofi.menu:pick("Boa Woa")
+	advance(3)
+	check(ofi.ns.Session.active() and ofi.ns.Session.disenchanter() == "boa woa", "then starts with them")
+	eq(rai.ns.Session.disenchanter(), "boa woa", "(everyone knows)")
+	eq(ofi.ns.db.settings.lastDE, "boa woa", "and remembers them for next time")
+	ofi.ns.Session.stop()
+	advance(3)
 
 	ofi.ns.LootWindow.hide()
 	disband("raidL")
@@ -2500,7 +2646,7 @@ do
 	eq(#rai.ns.Wishlist.line(30001), 0, "nobody is in line (no tooltip lines)")
 	rai.ns.RollPopup.open(LINK, 20)
 	local pop = rai.env.PlusOneRollPopup
-	check(pop.wish:GetText():find("^Main spec") ~= nil and pop.osLine:GetText() == "", "the roll buttons drop the wishlist line")
+	check(pop.wish == nil and pop.msLine ~= nil and pop.osLine ~= nil, "the roll window drops the wishlist line")
 	rai.ns.RollPopup.close()
 	rai.ns.UI.show()
 	rai.ns.UI.selectTab("wishlists")
@@ -2535,6 +2681,81 @@ do
 	rai.env.PlusOneFrame:Hide()
 	disband("raidOff")
 	advance(2)
+end
+
+print("-- data export and import")
+do
+	local function findButton(c, text)
+		for _, f in ipairs(c.frames) do
+			if f._kind == "Button" and f._text == text and f:IsShown() and f._scripts.OnClick then return f end
+		end
+		return nil
+	end
+	-- The loot master has a change nobody else saw (made while alone).
+	local lonely = { ty = "A", id = ofi.ns.Ledger.newId(), t = ofi.ns.now(), by = "Ofi Cer", p = "Rai Der", k = "O", d = 1,
+		i = 31555, n = "raid while the others were offline" }
+	check(ofi.ns.Ledger.insert(lonely), "(a change only the loot master has)")
+	check(not boa.ns.Ledger.has(lonely.id), "(boa doesn't have it)")
+
+	-- Export from the Data tab.
+	ofi.ns.UI.show()
+	ofi.ns.UI.selectTab("data")
+	eq(ofi.ns.UI.state.tab, "data", "officers can open the Data tab")
+	local create = findButton(ofi, "Create export")
+	check(create ~= nil, "it has Create export")
+	create._scripts.OnClick(create)
+	local text, n = ofi.ns.Transfer.export()
+	check(text:find("^PlusOne data from Ofi Cer") ~= nil and text:find("PLUSONE1:", 1, true) ~= nil, "the export is one block of text")
+	local stored = 0
+	for _ in pairs(ofi.ns.Ledger.data().entries) do stored = stored + 1 end
+	local inside = ofi.ns.Transfer.read(text)
+	check(n == stored and #inside.lines == stored, "with every change the loot master has")
+	local r0, err0 = mem.ns.Transfer.import(text)
+	check(not r0 and err0:find("Only those who can change", 1, true) ~= nil, "a member can't import, even a good export")
+	local outText = ofi.ns.UI.page("data").out:GetText() or ""
+	check(outText:find("PLUSONE1:", 1, true) ~= nil, "Create export puts it in the box, ready to copy")
+
+	-- Import on another officer's PlusOne, even after a chat window wrapped it.
+	local wrapped = text:gsub("(" .. ("."):rep(70) .. ")", "%1\n")
+	local _, raiOS = counts(boa, "Rai Der")
+	boa.ns.UI.show()
+	boa.ns.UI.selectTab("data")
+	local dataPage = boa.ns.UI.page("data")
+	dataPage.inBox:SetText(wrapped)
+	dataPage.import._scripts.OnClick(dataPage.import)
+	check(boa.ns.Ledger.has(lonely.id), "importing adds the change boa didn't have, with the same ID")
+	local _, raiOS2 = counts(boa, "Rai Der")
+	eq(raiOS2, raiOS + 1, "and it counts")
+	check(printedContains(boa, "Added 1 change from Ofi Cer's export"), "boa is told what came in")
+	local again = boa.ns.Transfer.import(text)
+	check(again and again.added == 0 and again.have == n, "importing twice adds nothing")
+	check(boa.ns.Transfer.describe(again):find("Nothing new", 1, true) ~= nil, "(and says so)")
+	advance(90)
+	eq(digest(boa), digest(ofi), "syncing with the loot master later doubles nothing")
+	advance(26 * 60)   -- by the next round of hellos at the latest
+	check(rai.ns.Ledger.has(lonely.id) and so.ns.Ledger.has(lonely.id), "the rest of the guild gets it by syncing")
+	advance(1800)
+	check(mem.ns.Ledger.has(lonely.id) and digest(mem) == digest(ofi), "everyone, at the latest at their regular sync")
+
+	-- What isn't taken.
+	local cut = text:sub(1, #text - 40)
+	local r, err = boa.ns.Transfer.import(cut)
+	check(not r and err:find("cut off", 1, true) ~= nil, "a cut-off export is refused")
+	r, err = boa.ns.Transfer.import("hello there")
+	check(not r and err:find("isn't a PlusOne data export", 1, true) ~= nil, "so is any other text")
+	local LD = boa.env.LibStub("LibDeflate")
+	local function pack(body) return "PLUSONE1:" .. LD:EncodeForPrint(LD:CompressDeflate(body)) end
+	r, err = boa.ns.Transfer.import(pack(boa.ns.Sync.tag() .. "~Ofi Cer~0~2\n" .. ofi.ns.Ledger.allEncoded()[1]))
+	check(not r and err:find("cut off", 1, true) ~= nil, "an export missing some of its changes is refused")
+	r, err = boa.ns.Transfer.import(pack("othertag~Some One~0~0\n"))
+	check(not r and err:find("another guild", 1, true) ~= nil, "an export from another guild is refused")
+	local fake = boa.ns.Ledger.encode({ ty = "A", id = boa.ns.Ledger.newId(), t = boa.ns.now(), by = "Pu Gger",
+		p = "Rai Der", k = "M", d = 5 })
+	r = boa.ns.Transfer.import(pack(boa.ns.Sync.tag() .. "~Pu Gger~0~1\n" .. fake))
+	check(r and r.added == 0 and r.refused == 1, "a change not made by an officer is left out")
+	check(boa.ns.Transfer.describe(r):find("wasn't made by an officer", 1, true) ~= nil, "(and the officer is told)")
+	ofi.env.PlusOneFrame:Hide()
+	boa.env.PlusOneFrame:Hide()
 end
 
 print(("\n%d passed, %d failed. %d addon messages, %d bytes, %d note writes."):format(passed, failed, server.sent, server.bytes, server.noteWrites))

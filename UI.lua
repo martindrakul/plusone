@@ -1299,6 +1299,100 @@ function UI.showTMBImport()
 	importFrame.edit:GetEditBox():SetFocus()
 end
 
+---------------------------------------------------------------------- data (export & import)
+
+-- A scrolling text box with its scroll bar.
+local function textArea(parent)
+	local edit = CreateFrame("Frame", nil, parent, "ScrollingEditBoxTemplate")
+	local bar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
+	bar:SetPoint("TOPLEFT", edit, "TOPRIGHT", 6, 0)
+	bar:SetPoint("BOTTOMLEFT", edit, "BOTTOMRIGHT", 6, 0)
+	ScrollUtil.RegisterScrollBoxWithScrollBar(edit:GetScrollBox(), bar)
+	local bg = parent:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", edit, "TOPLEFT", -4, 4)
+	bg:SetPoint("BOTTOMRIGHT", edit, "BOTTOMRIGHT", 4, -4)
+	bg:SetColorTexture(0, 0, 0, 0.35)
+	return edit
+end
+
+local function buildData(page)
+	local inset = frame.Inset
+	local left = CreateFrame("Frame", nil, page)
+	left:SetPoint("TOPLEFT", inset, "TOPLEFT", 12, -10)
+	left:SetPoint("BOTTOMRIGHT", inset, "BOTTOM", -8, 8)
+	local right = CreateFrame("Frame", nil, page)
+	right:SetPoint("TOPLEFT", inset, "TOP", 8, -10)
+	right:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -12, 8)
+
+	page.intro = label(page, "GameFontHighlightSmall",
+		"Move PlusOne data by hand, for example from an officer who won't be online with the rest of you.")
+	page.intro:SetPoint("TOPLEFT", frame, "TOPLEFT", 72, -36)
+
+	------------------------------------------------ export (left)
+	local h = heading(left, "Send your data")
+	h:SetPoint("TOPLEFT", 0, 0)
+	page.outNote = label(left, "GameFontDisableSmall")
+	page.outNote:SetPoint("TOPLEFT", 0, -26)
+	page.outNote:SetPoint("RIGHT", left, "RIGHT", -4, 0)
+	page.outNote:SetWordWrap(true)
+	page.outNote:SetJustifyH("LEFT")
+	page.export = button(left, "Create export", 130, function()
+		local text, n = ns.Transfer.export()
+		if not text then
+			page.outStatus:SetText("|cffff4040" .. (n or "Couldn't create the export.") .. "|r")
+			return
+		end
+		page.out:SetText(text)
+		local box = page.out:GetEditBox()
+		box:SetFocus()
+		box:HighlightText()
+		page.outStatus:SetText(("%d changes, %d characters. Copy it with Ctrl+C."):format(n, #text))
+	end)
+	page.export:SetPoint("TOPLEFT", 0, -78)
+	page.outStatus = label(left, "GameFontHighlightSmall")
+	page.outStatus:SetPoint("LEFT", page.export, "RIGHT", 8, 0)
+	page.outStatus:SetPoint("RIGHT", left, "RIGHT", -4, 0)
+	page.outStatus:SetJustifyH("LEFT")
+	page.out = textArea(left)
+	page.out:SetPoint("TOPLEFT", 4, -112)
+	page.out:SetPoint("BOTTOMRIGHT", -22, 4)
+
+	------------------------------------------------ import (right)
+	local h2 = heading(right, "Bring in data")
+	h2:SetPoint("TOPLEFT", 0, 0)
+	local inNote = label(right, "GameFontDisableSmall",
+		"Paste another officer's export (Ctrl+V), then Import. PlusOne adds only what it doesn't have yet, so importing twice, or syncing with them later, never doubles anything. Only changes made by officers are taken. Everyone else gets the new data by syncing with you.")
+	inNote:SetPoint("TOPLEFT", 0, -26)
+	inNote:SetPoint("RIGHT", right, "RIGHT", -4, 0)
+	inNote:SetWordWrap(true)
+	inNote:SetJustifyH("LEFT")
+	page.inBox = textArea(right)
+	page.inBox:SetPoint("TOPLEFT", 4, -112)
+	page.inBox:SetPoint("BOTTOMRIGHT", -22, 62)
+	page.import = button(right, "Import", 110, function()
+		local r, err = ns.Transfer.import(page.inBox:GetEditBox():GetText())
+		if not r then
+			page.inStatus:SetText("|cffff4040" .. (err or "Couldn't import that.") .. "|r")
+			return
+		end
+		local msg = ns.Transfer.describe(r)
+		page.inStatus:SetText((r.added > 0 and "|cff7fd17f" or "") .. msg .. (r.added > 0 and "|r" or ""))
+		ns.print(msg)
+		if r.added > 0 then page.inBox:SetText("") end
+	end)
+	page.import:SetPoint("BOTTOMLEFT", 0, 30)
+	page.inStatus = label(right, "GameFontHighlightSmall")
+	page.inStatus:SetPoint("TOPLEFT", page.import, "BOTTOMLEFT", 2, -6)
+	page.inStatus:SetPoint("RIGHT", right, "RIGHT", -4, 0)
+	page.inStatus:SetWordWrap(true)
+	page.inStatus:SetJustifyH("LEFT")
+end
+
+local function refreshData(page)
+	local n = #Ledger.allEncoded()
+	page.outNote:SetText(("Everything your PlusOne has (%d changes): items, +1s, undos, resets and guild settings, as one block of text. Send it to another officer, for example in Discord, where long text becomes a file."):format(n))
+end
+
 ---------------------------------------------------------------------- settings
 
 local function draftFrom(cfg)
@@ -1638,6 +1732,8 @@ local TABS = {
 	{ id = "history", text = "History", build = buildHistory, refresh = refreshHistory },
 	-- Only for those who can change +1s (Guild Master, the chosen ranks, the "Also allowed" list).
 	{ id = "settings", text = "Settings", build = buildSettings, refresh = refreshSettings, officersOnly = true },
+	-- Export and import, for the same people.
+	{ id = "data", text = "Data", build = buildData, refresh = refreshData, officersOnly = true },
 }
 
 local function savePosition()
@@ -1748,6 +1844,11 @@ local function refreshSoon()
 	end)
 end
 UI.refreshSoon = refreshSoon
+
+-- A tab's page, once built (for tests and other modules).
+function UI.page(id)
+	return pages[id]
+end
 
 function UI.show()
 	if not ns.db then return end

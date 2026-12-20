@@ -20,6 +20,7 @@ local function help()
 		"/po remove <name> ms|os [note] - take a +1 back (officers)",
 		"/po reset ms|os|all - reset +1s for everyone (officers)",
 		"/po raid [yes|no] - does this raid count +1s? (officers)",
+		"/po data - export or import PlusOne data by hand (officers)",
 		"/po who - see who in the guild has PlusOne",
 		"/po sync - compare with the guild now",
 		"/po status - your role and sync state",
@@ -90,6 +91,13 @@ SlashCmdList["PLUSONE"] = function(input)
 		ns.RollPopup.command(rest)
 	elseif cmd == "tmb" or cmd == "import" then
 		if ns.Wishlist.enabled() then ns.UI.showTMBImport() else ns.print(ns.Wishlist.OFF) end
+	elseif cmd == "data" then
+		if ns.iAmEditor() then
+			ns.UI.show()
+			ns.UI.selectTab("data")
+		else
+			ns.print("Only those who can change +1s can export and import PlusOne data.")
+		end
 	elseif cmd == "session" or cmd == "ml" then
 		local v = rest:lower()
 		if v == "start" then

@@ -267,6 +267,15 @@ function Ledger.digest()
 	return digest.n, digest.h
 end
 
+-- Every stored entry, encoded, in a fixed order (for exporting).
+function Ledger.allEncoded()
+	local ids, out = {}, {}
+	for id in pairs(stored or {}) do ids[#ids + 1] = id end
+	table.sort(ids)
+	for _, id in ipairs(ids) do out[#out + 1] = stored[id] end
+	return out
+end
+
 function Ledger.encodedInWeek(w)
 	local out = {}
 	for id in pairs(byWeek[w] or {}) do

@@ -254,7 +254,7 @@ local SETTINGS_DEFAULTS = {
 	announce = true,         -- post +1 changes in raid chat
 	rollWindow = "officers", -- "officers", "everyone" or "never"
 	rollButtons = "auto",    -- MS/OS/Pass popup: "auto" (not with Gargul or LootReserve), "always", "never"
-	rollSeconds = 20,        -- loot sessions: how long a roll runs
+	rollSeconds = 30,        -- loot sessions: how long a roll runs
 	debug = false,
 }
 
@@ -263,6 +263,8 @@ function ns.initDB()
 	local db = PlusOneDB
 	db.guilds = type(db.guilds) == "table" and db.guilds or {}
 	db.settings = type(db.settings) == "table" and db.settings or {}
+	-- Rolls ran 20 seconds before 3.4. Keep a time someone picked, move the old default.
+	if db.settings.rollSeconds == 20 and not db.settings.rollSecondsPicked then db.settings.rollSeconds = nil end
 	for k, v in pairs(SETTINGS_DEFAULTS) do
 		if db.settings[k] == nil then db.settings[k] = v end
 	end

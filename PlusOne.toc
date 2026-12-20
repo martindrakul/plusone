@@ -21,6 +21,7 @@ Rolls.lua
 Gargul.lua
 Wishlist.lua
 TMBImport.lua
+Transfer.lua
 LootSession.lua
 Trade.lua
 UI.lua

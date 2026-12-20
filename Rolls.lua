@@ -53,7 +53,7 @@ function Rolls.start(itemLink, source)
 	end
 	Rolls.session = {
 		item = itemLink, itemID = itemID, source = source, started = GetTime(),
-		open = true, rolls = {}, order = 0,
+		open = true, rolls = {}, order = 0, passed = {},
 	}
 	ns.fire("PLUSONE_ROLLS", "start")
 	return Rolls.session
@@ -99,7 +99,20 @@ function Rolls.add(name, roll, lo, hi)
 		local group = ns.Guild.groupKeys()
 		if not group[key] then return nil end
 	end
+	-- A reroll for a tie: only the tied players, and only their first reroll counts.
+	if s.reroll then
+		local r = s.rolls[key]
+		if not s.reroll[key] or not r then return nil end
+		if r.reroll then
+			r.extra = (r.extra or 0) + 1
+		else
+			r.reroll = roll
+		end
+		ns.fire("PLUSONE_ROLLS", "roll")
+		return r
+	end
 	local kind = Rolls.classify(lo, hi)
+	s.passed[key] = nil
 	local r = s.rolls[key]
 	if r then
 		r.extra = (r.extra or 0) + 1   -- only the first roll counts
@@ -113,19 +126,37 @@ function Rolls.add(name, roll, lo, hi)
 	return r
 end
 
+-- A raider pressed Pass (their PlusOne tells the loot master). In a tie reroll,
+-- passing gives up the tie.
+function Rolls.pass(key, session)
+	local s = session or Rolls.session
+	if not s or not s.open or not key then return false end
+	if s.reroll then
+		local r = s.rolls[key]
+		if not s.reroll[key] or not r or r.reroll then return false end
+		r.reroll, r.forfeit = 0, true
+	else
+		if s.rolls[key] then return false end
+		s.passed[key] = true
+	end
+	ns.fire("PLUSONE_ROLLS", "roll")
+	return true
+end
+
 local KIND_ORDER = { M = 1, O = 2 }
 
 -- Rolls best first, each with plusOnes = that player's +1s of the kind they rolled.
 -- Main spec rolls from raiders with the item on their TMB wishlist come first
 -- (wishOrder = their place on their own list, lower wins). In a raid that doesn't
 -- count +1s, it's just main spec, off spec, then highest roll.
-function Rolls.ranked(session)
+-- exclude: keys to leave out (winners of other copies of the item).
+function Rolls.ranked(session, exclude)
 	session = session or Rolls.session
 	local out = {}
 	if not session then return out end
 	local useCounts = ns.Raid.counting()
 	for key, r in pairs(session.rolls) do
-		if ns.Guild.has(key) then   -- the roster may have loaded since they rolled
+		if ns.Guild.has(key) and not (exclude and exclude[key]) then   -- the roster may have loaded since they rolled
 			local ms, os = ns.Ledger.counts(key)
 			r.plusOnes = (r.kind == "M" and ms) or (r.kind == "O" and os) or nil
 			r.wishOrder = useCounts and r.kind == "M" and session.itemID
@@ -141,6 +172,8 @@ function Rolls.ranked(session)
 		local pa, pb = a.plusOnes or 0, b.plusOnes or 0
 		if useCounts and pa ~= pb then return pa < pb end
 		if a.roll ~= b.roll then return a.roll > b.roll end
+		local ra, rb = a.reroll or -1, b.reroll or -1
+		if ra ~= rb then return ra > rb end
 		return a.order < b.order
 	end)
 	return out
@@ -178,12 +211,72 @@ function Rolls.standing(key, itemID, kind)
 	return ahead + 1, level, total
 end
 
--- Two rolls tied on everything that matters for first place.
-function Rolls.tiedForFirst(list)
-	local a, b = list[1], list[2]
+local function tied(a, b)
 	if not a or not b or not a.kind then return false end
 	local samePlus = not ns.Raid.counting() or (a.plusOnes or 0) == (b.plusOnes or 0)
 	return a.kind == b.kind and a.wishOrder == b.wishOrder and samePlus and a.roll == b.roll
+		and a.reroll == b.reroll
+end
+
+-- Two rolls tied on everything that matters for first place.
+function Rolls.tiedForFirst(list)
+	return tied(list[1], list[2])
+end
+
+-- Everyone tied for first place, best first.
+function Rolls.tiedKeys(list)
+	local out = {}
+	if not Rolls.tiedForFirst(list) then return out end
+	for _, r in ipairs(list) do
+		if tied(list[1], r) then out[#out + 1] = r.key end
+	end
+	return out
+end
+
+-- Who has answered a roll: names of those who rolled, passed, and haven't yet
+-- (guild members in the group, not counting `me`, the loot master). In a tie reroll,
+-- only the tied players.
+function Rolls.answers(session, me)
+	local s = session or Rolls.session
+	local rolled, passed, waiting = {}, {}, {}
+	if not s then return rolled, passed, waiting end
+	local function nameOf(key)
+		local r = s.rolls[key]
+		return (r and r.name) or (ns.UI and ns.UI.nameOf(key)) or key
+	end
+	local keys = {}
+	if s.reroll then
+		for key in pairs(s.reroll) do keys[#keys + 1] = key end
+	else
+		for key in pairs(ns.inGroup() and ns.Guild.groupKeys() or {}) do
+			if ns.Guild.has(key) and (key ~= me or s.rolls[key]) then keys[#keys + 1] = key end
+		end
+		for key in pairs(s.rolls) do
+			local found = false
+			for _, k in ipairs(keys) do if k == key then found = true break end end
+			if not found then keys[#keys + 1] = key end
+		end
+	end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local r = s.rolls[key]
+		if s.reroll then
+			if r and r.forfeit then
+				passed[#passed + 1] = nameOf(key)
+			elseif r and r.reroll then
+				rolled[#rolled + 1] = nameOf(key)
+			else
+				waiting[#waiting + 1] = nameOf(key)
+			end
+		elseif r then
+			rolled[#rolled + 1] = nameOf(key)
+		elseif s.passed[key] then
+			passed[#passed + 1] = nameOf(key)
+		else
+			waiting[#waiting + 1] = nameOf(key)
+		end
+	end
+	return rolled, passed, waiting
 end
 
 ns.on("CHAT_MSG_SYSTEM", function(msg)
@@ -192,9 +285,11 @@ ns.on("CHAT_MSG_SYSTEM", function(msg)
 	if name then Rolls.add(name, roll, lo, hi) end
 end)
 
--- A raid warning with an item link usually means "roll for this".
+-- A raid warning with an item link usually means "roll for this". Not while we run a
+-- loot session: then our own rolls are started by the session.
 ns.on("CHAT_MSG_RAID_WARNING", function(msg)
 	if not ns.readable(msg) then return end
+	if ns.Session and ns.Session.isLootMaster() then return end
 	local link = msg:match("|c[^|]*|Hitem:[^|]+|h%[[^%]]*%]|h|r") or msg:match("|Hitem:[^|]+|h%[[^%]]*%]|h")
 	if link then Rolls.start(link, "raidwarning") end
 end)

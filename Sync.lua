@@ -128,6 +128,11 @@ local function takeEntries(text, senderKey, dist)
 end
 Sync.takeEntries = takeEntries
 
+-- This guild's tag (nil before the guild has loaded).
+function Sync.tag()
+	return tag
+end
+
 function Sync.pendingCount()
 	return pendingCount
 end
@@ -471,7 +476,7 @@ Comm.setHandler(function(kind, payload, sender, dist)
 		ns.Raid.onQuery(sender, dist)
 	elseif kind == "L" or kind == "J" or kind == "K" then
 		ns.Wishlist.onMessage(kind, rest, sender, skey, dist)
-	elseif kind == "S" or kind == "X" then
+	elseif kind == "S" or kind == "X" or kind == "R" or kind == "T" then
 		ns.Session.onMessage(kind, rest, sender, skey, dist)
 	end
 end)

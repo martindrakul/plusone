@@ -11,11 +11,15 @@
 -- An item is only logged once the game has actually handed it out.
 --
 -- Raiders need nothing special: they roll with the PlusOne roll buttons or /roll.
--- Their PlusOne only learns who runs the session.
+-- Their PlusOne learns who runs the session, tells the loot master when they pass,
+-- and opens the roll buttons for a tie reroll.
 --
 -- Messages (raid or party channel):
 --   S  a session: id~master looter~disenchanter~quality
 --   X  the session ended: id
+-- Whispers:
+--   R  raider to loot master: I pass on this item: itemID
+--   T  loot master to the tied players: reroll now: itemID~seconds~kind
 
 local _, ns = ...
 
@@ -23,6 +27,8 @@ local Session = {}
 ns.Session = Session
 
 local HANDOUT_WAIT = 1.5   -- a hand-out that hasn't cleared its slot by then didn't go through
+local COUNTDOWN = 5        -- the last seconds of a roll are counted down in chat
+local REROLL_SECONDS = 15
 
 local session           -- { id, ml, mlName, de, started }
 local items = {}        -- master looter only: the items of this session, oldest first
@@ -97,6 +103,13 @@ function Session.items()
 	return items
 end
 
+-- The disenchanter picked last time, if they're in the group now.
+function Session.rememberedDE()
+	local key = ns.db and ns.db.settings.lastDE
+	if key and unitOf(key) and ns.Guild.has(key) then return key end
+	return nil
+end
+
 function Session.disenchanter()
 	return session and session.de
 end
@@ -157,9 +170,12 @@ local function announceSoon()
 	end)
 end
 
+local closeRollsQuietly   -- below, with the rolls
+
 local function endSession(reason)
 	if not session then return end
 	for _, h in pairs(handouts) do ns.cancel(h.timer) end
+	for _, e in ipairs(items) do closeRollsQuietly(e) end
 	handouts = {}
 	session = nil
 	items = {}
@@ -181,7 +197,7 @@ local function onStart(rest, sender, skey)
 	local oldDe = session and session.de
 	session = {
 		id = id, ml = ml, mlName = ns.displayName(sender) or sender, de = de ~= "" and de or nil,
-		started = session and session.id == id and session.started or ns.now(),
+		started = session and session.id == id and session.started or ns.now(), whisper = sender,
 	}
 	if new then
 		ns.print(("%s started a loot session: they hand out loot with PlusOne. Roll with the roll buttons (or /roll) when an item is up."):format(session.mlName))
@@ -265,6 +281,128 @@ function Session.entryForRolls(s)
 	return s and s.lootKey and Session.entry(s.lootKey) or nil
 end
 
+-- The item whose rolls are open now, if any.
+function Session.rolling()
+	for _, e in ipairs(items) do
+		if e.rolls and e.rolls.open then return e end
+	end
+	return nil
+end
+
+-- An item's rolls, best first, without whoever won another copy from the same rolls.
+function Session.ranked(e)
+	local s = e and e.rolls
+	if not s then return {} end
+	local exclude
+	for k, winner in pairs(s.awarded or {}) do
+		if k ~= e.key then
+			exclude = exclude or {}
+			exclude[winner] = true
+		end
+	end
+	return ns.Rolls.ranked(s, exclude)
+end
+
+-- "MS 87, wishlist #2, MS +1s: 1" for the raid.
+local function describeRoll(r)
+	local kind = (r.kind == "M" and "MS") or (r.kind == "O" and "OS") or (r.lo .. "-" .. r.hi)
+	local parts = { kind .. " " .. r.roll }
+	if r.reroll and r.reroll > 0 then parts[1] = parts[1] .. ", reroll " .. r.reroll end
+	if r.wishOrder then parts[#parts + 1] = "wishlist #" .. r.wishOrder end
+	if r.plusOnes and ns.Raid.counting() then parts[#parts + 1] = ("%s +1s: %d"):format(kind, r.plusOnes) end
+	return table.concat(parts, ", ")
+end
+
+-- Tell the raid who's first once the rolls are in. The loot master still awards it.
+local function announceResult(e)
+	local list = Session.ranked(e)
+	local first = list[1]
+	if not first or not first.kind then
+		lootLine(("PlusOne: nobody rolled on %s."):format(e.link))
+	elseif ns.Rolls.tiedForFirst(list) then
+		local names = {}
+		for _, key in ipairs(ns.Rolls.tiedKeys(list)) do names[#names + 1] = e.rolls.rolls[key].name end
+		lootLine(("PlusOne: %s is a tie between %s (%s)."):format(e.link, table.concat(names, " and "), describeRoll(first)))
+	else
+		local msg = ("PlusOne: %s wins %s (%s)."):format(first.name, e.link, describeRoll(first))
+		if #msg > 255 then msg = ("PlusOne: %s wins %s."):format(first.name, e.link) end
+		lootLine(msg)
+	end
+end
+
+local function clearRollTimers(e)
+	ns.cancel(e.rollTimer)
+	for _, t in ipairs(e.countTimers or {}) do ns.cancel(t) end
+	e.rollTimer, e.countTimers = nil, nil
+end
+
+-- Close an item's rolls without a word (it left the corpse, the session ended).
+function closeRollsQuietly(e)
+	clearRollTimers(e)
+	local s = e.rolls
+	if s and s.open then
+		if ns.Rolls.session == s then ns.Rolls.stop() else s.open = false end
+	end
+	if e.state == "rolling" then e.state = "rolled" end
+end
+
+-- The rolls are in (time's up, or the loot master stopped them early).
+local function endRoll(e)
+	local s = e.rolls
+	clearRollTimers(e)
+	if not s or not s.open then return false end
+	if ns.Rolls.session == s then ns.Rolls.stop() else s.open = false end
+	ns.Rolls.say("Stop your rolls!")
+	if e.state == "rolling" then e.state = "rolled" end
+	announceResult(e)
+	changed()
+	return true
+end
+
+-- The timer, and the last seconds counted down in chat.
+local function startRollTimers(e, seconds)
+	clearRollTimers(e)
+	local s = e.rolls
+	s.endsAt = GetTime() + seconds
+	e.rollEndsAt, e.rollLength = s.endsAt, seconds
+	e.countTimers = {}
+	if seconds > COUNTDOWN + 2 then
+		for left = COUNTDOWN, 1, -1 do
+			if left == COUNTDOWN or left <= 3 then
+				e.countTimers[#e.countTimers + 1] = ns.after(seconds - left, function()
+					if e.rolls == s and s.open then
+						ns.Rolls.say(left == COUNTDOWN and ("%d seconds left to roll!"):format(left) or tostring(left))
+					end
+				end)
+			end
+		end
+	end
+	e.rollTimer = ns.after(seconds, function()
+		if e.rolls == s then endRoll(e) end
+	end)
+end
+
+-- Two of the same item: the next copy is decided by the same rolls, without the winner.
+local function shareRolls(e, winner)
+	local s = e.rolls
+	if not s then return end
+	s.awarded = s.awarded or {}
+	s.awarded[e.key] = winner
+	for _, o in ipairs(items) do
+		if o ~= e and not o.done and o.itemID == e.itemID and not o.rolls
+			and (o.state == "corpse" or o.state == "kept") then
+			o.rolls = s
+			if o.state == "corpse" then o.state = "rolled" end
+			local list = Session.ranked(o)
+			if list[1] and list[1].kind then
+				lootLine(("PlusOne: another %s: %s is next in line (%s)."):format(o.link, list[1].name, describeRoll(list[1])))
+			end
+			if ns.LootWindow then ns.LootWindow.select(o) end
+			return
+		end
+	end
+end
+
 ---------------------------------------------------------------------- handing out
 
 -- An item reached its new owner: log it and tell the raid.
@@ -284,6 +422,7 @@ local function finish(e, to, kind, plusOne, how)
 		ns.Actions.adjust(name, kind or "M", plusOne and 1 or 0, { itemID = e.itemID })
 		local plus = plusOne and (" (" .. ns.kindLabel(kind or "M") .. " +1)") or ""
 		lootLine(("PlusOne: %s goes to %s%s."):format(e.link, name, plus))
+		shareRolls(e, to)
 	end
 	changed()
 end
@@ -378,6 +517,10 @@ end
 -- Logged with a +1 of `kind` when plusOne, without one otherwise.
 function Session.give(e, to, kind, plusOne, how)
 	if not Session.isLootMaster() or not e or e.done or not to then return false end
+	if e.rolls and e.rolls.open then
+		ns.print(("Rolls are still open for %s. Stop them first."):format(e.link))
+		return false
+	end
 	if e.state == "giving" then
 		ns.print(("PlusOne is already handing out %s."):format(e.link))
 		return false
@@ -427,28 +570,81 @@ function Session.keep(e)
 	return Session.give(e, ns.myKey(), nil, false, "keep")
 end
 
--- Roll it off with PlusOne: raid warning, timer, then the roll window ranks the rolls.
+-- Roll it off with PlusOne: raid warning, timer (counted down at the end), then the
+-- loot window ranks the rolls and the raid is told who's first.
 function Session.roll(e, seconds)
 	if not Session.isLootMaster() or not e or e.done or e.state == "giving" or e.state == "gone" then return false end
-	seconds = math.max(5, math.floor(seconds or ns.db.settings.rollSeconds or 20))
+	local busy = Session.rolling()
+	if busy then
+		if busy ~= e then ns.print(("Rolls are still open for %s. Stop them first."):format(busy.link)) end
+		return false
+	end
+	seconds = math.max(5, math.floor(seconds or ns.db.settings.rollSeconds or 30))
+	-- Always a fresh roll: Rolls.start would keep an open one for the same item.
+	if ns.Rolls.session and ns.Rolls.session.open then ns.Rolls.stop() end
 	local s = ns.Rolls.start(e.link, "plusone")
 	s.lootKey = e.key
-	s.endsAt = GetTime() + seconds
+	e.rolls, e.plus = s, nil
 	if e.state ~= "kept" then e.state = "rolling" end
 	e.decision = nil
-	e.rollEndsAt = s.endsAt
-	if ns.Rolls.announce then ns.Rolls.announce(e.link, seconds) end
-	ns.cancel(e.rollTimer)
-	e.rollTimer = ns.after(seconds, function()
-		if ns.Rolls.session == s and s.open then
-			ns.Rolls.stop()
-			ns.Rolls.say("Stop your rolls!")
-		end
-		if e.state == "rolling" then e.state = "rolled" end
-		changed()
-	end)
-	if ns.RollWindow then ns.RollWindow.show() end
+	startRollTimers(e, seconds)
+	ns.Rolls.announce(e.link, seconds)
+	if ns.LootWindow then ns.LootWindow.select(e) end
 	changed()
+	return true
+end
+
+-- End the rolls now ("Stop your rolls!").
+function Session.stopRoll(e)
+	if not Session.isLootMaster() or not e then return false end
+	return endRoll(e)
+end
+
+-- A tie for first: only the tied players roll again. Their PlusOne opens the roll
+-- buttons for it; the reroll decides between them.
+function Session.rerollTie(e)
+	if not Session.isLootMaster() or not e or e.done or e.state == "giving" then return false end
+	local s = e.rolls
+	if not s or s.open then return false end
+	local busy = Session.rolling()
+	if busy then
+		ns.print(("Rolls are still open for %s. Stop them first."):format(busy.link))
+		return false
+	end
+	local keys = ns.Rolls.tiedKeys(Session.ranked(e))
+	if #keys < 2 then return false end
+	s.reroll = {}
+	local names = {}
+	for _, key in ipairs(keys) do
+		local r = s.rolls[key]
+		s.reroll[key] = true
+		r.reroll, r.forfeit = nil, nil
+		names[#names + 1] = r.name
+	end
+	s.open, s.started = true, GetTime()
+	ns.Rolls.session = s
+	if e.state ~= "kept" then e.state = "rolling" end
+	startRollTimers(e, REROLL_SECONDS)
+	ns.Rolls.say(("Tie on %s: %s, roll again (%d seconds)."):format(e.link, table.concat(names, ", "), REROLL_SECONDS))
+	local kind = s.rolls[keys[1]].kind or "M"
+	for _, key in ipairs(keys) do
+		local unit = unitOf(key)
+		if unit and key ~= ns.myKey() then
+			send("T", table.concat({ e.itemID or 0, REROLL_SECONDS, kind }, "~"), "WHISPER", ns.unitName(unit))
+		end
+	end
+	ns.fire("PLUSONE_ROLLS", "reroll")
+	changed()
+	return true
+end
+
+-- Raiders: tell the loot master we pass on the item up now.
+function Session.sendPass(itemID)
+	if not session or session.ml == ns.myKey() or not itemID then return false end
+	local unit = unitOf(session.ml)
+	local target = (unit and ns.unitName(unit)) or session.whisper
+	if not target then return false end
+	send("R", tostring(itemID), "WHISPER", target)
 	return true
 end
 
@@ -459,6 +655,7 @@ function Session.setDisenchanter(key)
 		return false
 	end
 	session.de = key
+	if key then ns.db.settings.lastDE = key end
 	announce()
 	if key then ns.print(("Disenchanter: %s."):format(nameOf(key))) end
 	changed()
@@ -506,6 +703,7 @@ local function scan()
 				local d = e.decision
 				finish(e, d.to, d.kind, d.plusOne, d.how)
 			else
+				closeRollsQuietly(e)
 				e.state, e.done, e.decision = "gone", true, nil
 				ns.print(("%s was handed out without PlusOne, so it isn't in the loot log."):format(e.link))
 			end
@@ -531,6 +729,7 @@ local function slotCleared(slot)
 	for _, e in ipairs(items) do
 		if e.slot == slot and onCorpse(e) then
 			e.slot = nil
+			closeRollsQuietly(e)
 			e.state, e.done, e.decision = "gone", true, nil
 			ns.print(("%s was handed out without PlusOne, so it isn't in the loot log."):format(e.link))
 			changed()
@@ -616,8 +815,11 @@ function Session.start(deKey)
 		return false
 	end
 	if deKey and not unitOf(deKey) then deKey = nil end
+	deKey = deKey or Session.rememberedDE()
+	if deKey then ns.db.settings.lastDE = deKey end
 	begin(deKey)
 	ns.print("Loot session started. Loot a corpse: its items show up in the PlusOne loot window.")
+	if not deKey then ns.print("No disenchanter picked yet: pick one in the loot window.") end
 	-- Make sure we rank rolls on the newest +1s: compare with everyone in the raid.
 	ns.Sync.checkGroup()
 	if not ns.Raid.known() then ns.Raid.ask() end
@@ -639,11 +841,30 @@ end
 
 ---------------------------------------------------------------------- messages and events
 
+-- The loot master: a raider passed on the item up now.
+local function onPass(rest, skey)
+	if not Session.isLootMaster() or not unitOf(skey) then return end
+	local e = Session.rolling()
+	if e and e.itemID and e.itemID == tonumber(rest) then ns.Rolls.pass(skey, e.rolls) end
+end
+
+-- A raider: we tied for first, roll again.
+local function onReroll(rest, skey)
+	if not session or skey ~= session.ml or skey == ns.myKey() then return end
+	local itemID, seconds, kind = rest:match("^(%d+)~(%d+)~([MO])$")
+	itemID, seconds = tonumber(itemID), tonumber(seconds)
+	if itemID and itemID > 0 and ns.RollPopup then ns.RollPopup.reroll(itemID, seconds, kind) end
+end
+
 function Session.onMessage(kind, rest, sender, skey, dist)
 	if kind == "S" then
 		if dist == "RAID" or dist == "PARTY" or dist == "WHISPER" then onStart(rest, sender, skey) end
 	elseif kind == "X" then
 		onEnd(rest, skey)
+	elseif kind == "R" and dist == "WHISPER" then
+		onPass(rest, skey)
+	elseif kind == "T" and dist == "WHISPER" then
+		onReroll(rest, skey)
 	end
 end
 
