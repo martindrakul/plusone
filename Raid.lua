@@ -74,10 +74,10 @@ function Raid.choose(counting)
 	broadcast()
 	if counting then
 		ns.print("This raid counts +1s.")
-		if ns.db.settings.announce then chat("PlusOne: this raid counts +1s.") end
+		if ns.db.settings.announce and not ns.quietChat() then chat("This raid counts +1s.") end
 	else
 		ns.print("This raid doesn't count +1s. Gargul awards won't be logged until you change it with /po raid.")
-		if ns.db.settings.announce then chat("PlusOne: this raid doesn't count +1s.") end
+		if ns.db.settings.announce and not ns.quietChat() then chat("This raid doesn't count +1s.") end
 	end
 end
 

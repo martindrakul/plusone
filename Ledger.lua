@@ -41,6 +41,7 @@ Ledger.DEFAULT_CONFIG = {
 	osMin = 1, osMax = 99,
 	quality = 2,       -- lowest item quality logged automatically from Gargul (2 = uncommon)
 	wishlists = true,  -- TMB wishlists come first for main spec rolls
+	quiet = false,     -- quiet raid chat: only roll calls and who won
 }
 
 ---------------------------------------------------------------------- encoding
@@ -123,16 +124,16 @@ function Ledger.encodeConfig(cfg)
 	local trusted = {}
 	for _, name in pairs(cfg.trusted or {}) do trusted[#trusted + 1] = clean(name, 48):gsub("[,;=]", " ") end
 	table.sort(trusted)
-	return ("r=%d;tr=%s;ms=%d-%d;os=%d-%d;q=%d;wl=%d"):format(
+	return ("r=%d;tr=%s;ms=%d-%d;os=%d-%d;q=%d;wl=%d;qc=%d"):format(
 		cfg.rank, table.concat(trusted, ","), cfg.msMin, cfg.msMax, cfg.osMin, cfg.osMax, cfg.quality,
-		cfg.wishlists == false and 0 or 1)
+		cfg.wishlists == false and 0 or 1, cfg.quiet and 1 or 0)
 end
 
 local function copyDefaults()
 	local d = Ledger.DEFAULT_CONFIG
 	return {
 		rank = d.rank, trusted = {}, msMin = d.msMin, msMax = d.msMax,
-		osMin = d.osMin, osMax = d.osMax, quality = d.quality, wishlists = d.wishlists,
+		osMin = d.osMin, osMax = d.osMax, quality = d.quality, wishlists = d.wishlists, quiet = d.quiet,
 	}
 end
 
@@ -159,6 +160,8 @@ function Ledger.decodeConfig(s)
 			if n and n >= 0 and n <= 7 then cfg.quality = math.floor(n) end
 		elseif k == "wl" then
 			cfg.wishlists = v ~= "0"
+		elseif k == "qc" then
+			cfg.quiet = v == "1"
 		end
 	end
 	return cfg

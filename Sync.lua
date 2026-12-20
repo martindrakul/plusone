@@ -476,7 +476,7 @@ Comm.setHandler(function(kind, payload, sender, dist)
 		ns.Raid.onQuery(sender, dist)
 	elseif kind == "L" or kind == "J" or kind == "K" then
 		ns.Wishlist.onMessage(kind, rest, sender, skey, dist)
-	elseif kind == "S" or kind == "X" or kind == "R" or kind == "T" then
+	elseif kind == "S" or kind == "X" or kind == "R" or kind == "T" or kind == "Z" then
 		ns.Session.onMessage(kind, rest, sender, skey, dist)
 	end
 end)
@@ -514,12 +514,12 @@ local function chat(msg)
 end
 
 local function announce(e, opts)
-	if opts.silent or e.d == 0 or e.x or not ns.db.settings.announce then return end
+	if opts.silent or e.d == 0 or e.x or not ns.db.settings.announce or ns.quietChat() then return end
 	if not ns.inRaid() or ns.lockdown() then return end
 	local ms, os = Ledger.counts(ns.key(e.p))
 	local item = e.i and ns.itemLink(e.i)
 	local change = ("%s %s%d"):format(ns.kindLabel(e.k), e.d > 0 and "+" or "", e.d)
-	chat(("PlusOne: %s %s%s. Now MS +%d / OS +%d"):format(e.p, change, item and (" for " .. item) or "", ms, os))
+	chat(("%s %s%s. Now MS +%d / OS +%d"):format(e.p, change, item and (" for " .. item) or "", ms, os))
 end
 
 local function commit(e)

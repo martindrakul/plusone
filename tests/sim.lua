@@ -1482,7 +1482,7 @@ do
 	eq(free.k, "O", "for the spec it was won for")
 	eq(counts(boa, "Rai Der"), raiNow + 1, "+1s unchanged")
 	local posted = false
-	for i = chatBefore + 1, #ofi.raidChat do if ofi.raidChat[i]:find("PlusOne: Rai Der", 1, true) then posted = true end end
+	for i = chatBefore + 1, #ofi.raidChat do if ofi.raidChat[i]:find("Rai Der", 1, true) then posted = true end end
 	check(not posted, "nothing posted in raid chat for an item without a +1")
 	-- Moving it to someone else keeps it without a +1.
 	ofi.gargul("GL.ITEM_AWARD_EDITED", { checksum = "LOOTFREE000000000000", itemID = 19101, awardedTo = "Boa Woa", awardedBy = "Ofi Cer", OS = true })
@@ -1752,7 +1752,13 @@ do
 	rw("Tie! Boa and Rai roll again for " .. CLOAK)
 	check(not up(rai) and not up(boa), "nor a reroll for named players")
 	rw("PlusOne " .. CLOAK .. ": 1) Rai Der 55 MS +1")
-	check(not up(rai), "nor a ranking posted from the roll window")
+	check(not up(rai), "nor a ranking posted from the roll window (older versions)")
+	rw("Ranking for " .. CLOAK .. ": 1) Stran Ger 55 MS +1")
+	check(not up(rai), "nor one from this version")
+	rw("Stran Ger MS +1 for " .. CLOAK .. ". Now MS +2 / OS +0")
+	check(not up(rai), "nor a +1 change")
+	rw("Nobody rolled on " .. CLOAK .. ".")
+	check(not up(rai), "nor nobody rolling")
 
 	rw("Roll MS/OS for " .. RING)
 	check(up(rai), "a roll call typed by hand works too")
@@ -2215,7 +2221,7 @@ do
 	advance(30)
 	check(chatSince(chat0, "5 seconds left to roll!"), "the last seconds are counted down")
 	check(chatSince(chat0, "Stop your rolls!"), "the roll closes with Stop your rolls!")
-	check(lastRaid("PlusOne: Rai Der wins") and lastRaid("MS 55"), "then the raid is told who's first")
+	check(lastRaid("Rai Der wins") and lastRaid("MS 55") and not lastRaid("PlusOne"), "then the raid is told who's first, without a PlusOne label")
 	eq(cloak.state, "rolled", "the item is rolled")
 	local ms0 = counts(ofi, "Rai Der")
 	check(P.plusRow:IsShown() and not P.plusMS:GetChecked() and not P.plusOS:GetChecked(),
@@ -2230,7 +2236,7 @@ do
 	eq(ofi.gave[#ofi.gave] and ofi.gave[#ofi.gave].i, 3, "(to the right player)")
 	eq(counts(ofi, "Rai Der"), ms0 + 1, "with an MS +1 when MS +1 is ticked")
 	check(logged(ofi, "rai der", 31001) ~= nil, "and in the loot log")
-	check(lastRaid("goes to Rai Der (MS +1)"), "the raid is told")
+	check(lastRaid("Rai Der won") and lastRaid("with 55 (MS +1)."), "the raid is told who won, with their roll and +1")
 	eq(cloak.state, "given", "it's done")
 	local nextUp = ofi.ns.LootWindow.selected()
 	check(nextUp ~= nil and nextUp ~= cloak and not nextUp.done, "the loot window moves on to the next item")
@@ -2246,7 +2252,7 @@ do
 	chat0 = #ofi.raidChat
 	P.rollBtn:Click()
 	check(chatSince(chat0, "Stop your rolls!") and recipe.state == "rolled", "Stop roll ends the roll early")
-	check(lastRaid("PlusOne: Rai Der wins"), "and the raid is told who's first")
+	check(lastRaid("Rai Der wins"), "and the raid is told who's first")
 	advance(30)
 	check(not chatSince(chat0, "seconds left"), "no countdown after it was stopped")
 	check(not P.plusMS:GetChecked() and not P.plusOS:GetChecked(), "the +1 boxes start unticked for every item")
@@ -2258,7 +2264,7 @@ do
 	check(m3 == raiMSq and o3 == raiOSq, "with nothing ticked, no +1")
 	local q = logged(ofi, "rai der", 31021)
 	check(q ~= nil and q.d == 0, "it's in the loot log without a +1")
-	check(lastRaid("goes to Rai Der.") and not lastRaid("+1"), "the raid is told, without a +1")
+	check(lastRaid("Rai Der won") and lastRaid("with 40.") and not lastRaid("+1"), "the raid is told, without a +1")
 	ofi.closeLoot()
 	ofi.openLoot(trash)
 
@@ -2267,7 +2273,7 @@ do
 	P.rollBtn:Click()
 	check(not ofi.ns.Session.roll(green) and printedContains(ofi, "Rolls are still open for"), "one roll at a time")
 	advance(31)
-	check(lastRaid("PlusOne: nobody rolled on"), "nobody rolling is announced too")
+	check(lastRaid("Nobody rolled on"), "nobody rolling is announced too")
 	local deMS, deOS = counts(ofi, "So Cial")
 	check(LW.de:IsShown() and LW.de:IsEnabled(), "Disenchant is ready")
 	LW.de:Click()
@@ -2313,7 +2319,7 @@ do
 	advance(1)
 	check(P.answers:GetText():find("Everyone has answered", 1, true) ~= nil, "passing on a reroll counts as an answer")
 	advance(15)
-	check(lastRaid("PlusOne: Rai Der wins") and lastRaid("reroll 30"), "the reroll decides it")
+	check(lastRaid("Rai Der wins") and lastRaid("reroll 30"), "the reroll decides it")
 	local tr = ofi.ns.Session.ranked(trinket)
 	check(tr[1].key == "rai der" and tr[2].key == "boa woa", "the higher reroll wins, though Boa rolled first")
 	check(tr[3].key == "mem ber" and tr[3].reroll == nil, "Mem wasn't in the tie, so Mem's roll during the reroll doesn't count")
@@ -2362,7 +2368,47 @@ do
 	check(typed[3].key == "boa woa" and typed[3].kind == nil, "another range is listed last and doesn't win")
 	check(P.answers:GetText():find("Rolled 3", 1, true) ~= nil, "typed rolls count as answers")
 	ofi.ns.Session.stopRoll(staff)
-	check(lastRaid("PlusOne: Mem Ber wins"), "and the raid is told who's first")
+	check(lastRaid("Mem Ber wins"), "and the raid is told who's first")
+	ofi.closeLoot()
+
+	-- Quiet raid chat: only the roll call, a tie reroll and who won.
+	local qcfg = {}
+	for k, v in pairs(ofi.ns.Ledger.config()) do qcfg[k] = v end
+	qcfg.quiet = true
+	check(ofi.ns.Actions.saveConfig(qcfg), "(an officer turns on quiet raid chat)")
+	advance(3)
+	check(rai.ns.quietChat() and ofi.ns.quietChat(), "the setting reaches everyone")
+	local quietCorpse = corpse({ { 31070, "Ring of Silence" } })
+	ofi.openLoot(quietCorpse)
+	local qring = entryOf(31070)
+	for _, c in ipairs(raiders) do c.ns.RollPopup.close() end
+	chat0 = #ofi.raidChat
+	ofi.ns.Session.roll(qring)
+	check(chatSince(chat0, "You have 30 seconds to roll on"), "quiet: the roll call is still posted")
+	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[chat0 + 1], "Ofi Cer") end
+	check(rai.env.PlusOneRollPopup:IsShown(), "(raiders get their roll window)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 38 (1-100)")
+	advance(5)
+	ofi.ns.Session.stopRoll(qring)
+	advance(1)
+	check(not rai.env.PlusOneRollPopup:IsShown(), "stopping early still closes raiders' roll windows, with no Stop your rolls! in chat")
+	advance(30)
+	eq(#ofi.raidChat, chat0 + 1, "nothing else is posted: no countdown, no Stop your rolls!, no who's first")
+	tickPlus(P.plusMS)
+	LW.award:Click()
+	advance(1)
+	check(lastRaid("Rai Der won") and lastRaid("with 38 (MS +1)."), "who won is posted")
+	eq(#ofi.raidChat, chat0 + 2, "(and only that)")
+	ofi.ns.Actions.adjust("Boa Woa", "M", 1)
+	advance(1)
+	eq(#ofi.raidChat, chat0 + 2, "quiet: +1 changes aren't posted")
+	qcfg.quiet = false
+	ofi.ns.Actions.saveConfig(qcfg)
+	advance(3)
+	ofi.ns.Actions.adjust("Boa Woa", "M", -1)
+	advance(1)
+	check(lastRaid("Boa Woa MS -1") and lastRaid("Now MS") and not lastRaid("PlusOne"),
+		"otherwise +1 changes are posted, without a PlusOne label")
 	ofi.closeLoot()
 	ofi.openLoot(trash)
 
@@ -2793,6 +2839,9 @@ do
 	rai.ns.UI.refresh()
 	check(tabShown(rai, 3), "and the tab is back")
 	eq(rai.ns.Ledger.decodeConfig("r=1;tr=;ms=1-100;os=1-99;q=2").wishlists, true, "settings saved before this switch mean on")
+	eq(rai.ns.Ledger.decodeConfig("r=1;tr=;ms=1-100;os=1-99;q=2;wl=1").quiet, false, "settings from before quiet raid chat mean not quiet")
+	eq(rai.ns.Ledger.decodeConfig(rai.ns.Ledger.encodeConfig({ rank = 1, trusted = {}, msMin = 1, msMax = 100, osMin = 1, osMax = 99,
+		quality = 2, wishlists = true, quiet = true })).quiet, true, "quiet raid chat is saved with the guild settings")
 	ofi.env.PlusOneFrame:Hide()
 	rai.env.PlusOneFrame:Hide()
 	disband("raidOff")

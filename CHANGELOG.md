@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.0
+
+- **Raid chat without the "PlusOne:" label**, and the winner line now says the roll: "Rai won [item] with 38 (MS +1)."
+- **Quiet raid chat** (guild setting, off by default): only the roll call, a tie reroll and who won are posted, for players without the addon. Everything else (countdown, Stop your rolls!, who's first, disenchants, +1 changes) stays in PlusOne's own windows. Stopping a roll early still closes raiders' roll windows
+
 ## 3.5.0
 
 - **Minimap button:** left-click opens PlusOne; right-click opens the loot window or shows/hides the loot session button. Drag it around the minimap. `/po minimap` hides or shows it

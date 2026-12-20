@@ -1401,7 +1401,7 @@ local function draftFrom(cfg)
 	return {
 		rank = cfg.rank, trusted = trusted, quality = cfg.quality,
 		msMin = cfg.msMin, msMax = cfg.msMax, osMin = cfg.osMin, osMax = cfg.osMax,
-		wishlists = cfg.wishlists ~= false,
+		wishlists = cfg.wishlists ~= false, quiet = cfg.quiet == true,
 	}
 end
 
@@ -1524,12 +1524,22 @@ local function buildSettings(page)
 		tt:AddLine("On: raiders with an item on their TMB wishlist go first for a main spec roll, then fewer +1s, then the roll.", 1, 1, 1, true)
 		tt:AddLine("Off: rolls are ranked by +1s only. The Wishlists tab and the wishlist lines are hidden, and TMB imports aren't shared. The lists are kept, so turning this back on brings them back.", 1, 1, 1, true)
 	end)
+	page.quiet = checkbox(left, "Quiet raid chat",
+		function() return page.draft and page.draft.quiet end,
+		function(v) if page.draft then page.draft.quiet = v end UI.refresh() end)
+	page.quiet:SetPoint("LEFT", page.wishlists, "LEFT", 170, 0)
+	tooltip(page.quiet, function(tt)
+		tt:AddLine("Quiet raid chat")
+		tt:AddLine("PlusOne posts only what players without the addon need: the roll call (\"You have 30 seconds to roll on...\"), a tie reroll, and who won (\"Rai won [item] with 38 (MS +1).\").", 1, 1, 1, true)
+		tt:AddLine("Not posted: the countdown, Stop your rolls!, who's first, ties, disenchants, +1 changes and whether a raid counts +1s. Raiders with PlusOne still see everything in their own windows.", 1, 1, 1, true)
+		tt:AddLine("For everyone in the guild's PlusOne.", 0.7, 0.7, 0.7, true)
+	end)
 	y = y - 34
 
 	page.save = button(left, "Save", 90, function()
 		local d = page.draft
 		local cfg = {
-			rank = d.rank, trusted = d.trusted, quality = d.quality, wishlists = d.wishlists,
+			rank = d.rank, trusted = d.trusted, quality = d.quality, wishlists = d.wishlists, quiet = d.quiet,
 			msMin = tonumber(page.msMin:GetText()) or d.msMin, msMax = tonumber(page.msMax:GetText()) or d.msMax,
 			osMin = tonumber(page.osMin:GetText()) or d.osMin, osMax = tonumber(page.osMax:GetText()) or d.osMax,
 		}
@@ -1668,9 +1678,10 @@ local function refreshSettings(page)
 	if fresh or not page.osMax:HasFocus() then page.osMax:SetText(tostring(d.osMax)) end
 	page.quality:GenerateMenu()
 	page.wishlists:sync()
+	page.quiet:sync()
 
 	for _, w in ipairs({ page.rank, page.trustedAdd, page.trustedAddButton, page.trustedRemove,
-		page.msMin, page.msMax, page.osMin, page.osMax, page.quality, page.wishlists, page.save, page.discard }) do
+		page.msMin, page.msMax, page.osMin, page.osMax, page.quality, page.wishlists, page.quiet, page.save, page.discard }) do
 		w:SetEnabled(canEdit)
 	end
 	local ce = Ledger.configEntry()

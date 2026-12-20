@@ -17,6 +17,7 @@
 -- Messages (raid or party channel):
 --   S  a session: id~master looter~disenchanter~quality
 --   X  the session ended: id
+--   Z  rolls closed (the loot master stopped them): itemID
 -- Whispers:
 --   R  raider to loot master: I pass on this item: itemID
 --   T  loot master to the tied players: reroll now: itemID~seconds~kind
@@ -72,9 +73,11 @@ local function nameOf(key)
 	return (unit and ns.unitName(unit)) or (ns.Guild.members[key] and ns.Guild.members[key].name) or key
 end
 
-local function lootLine(msg)
+-- essential: still posted with quiet raid chat on (who won).
+local function lootLine(msg, essential)
 	local dist = groupChannel()
 	if not dist or ns.lockdown() then return end
+	if not essential and ns.quietChat() then return end
 	local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 	if fn then pcall(fn, msg, dist) end
 end
@@ -327,14 +330,14 @@ local function announceResult(e)
 	local list = Session.ranked(e)
 	local first = list[1]
 	if not first or not first.kind then
-		lootLine(("PlusOne: nobody rolled on %s."):format(e.link))
+		lootLine(("Nobody rolled on %s."):format(e.link))
 	elseif ns.Rolls.tiedForFirst(list) then
 		local names = {}
 		for _, key in ipairs(ns.Rolls.tiedKeys(list)) do names[#names + 1] = e.rolls.rolls[key].name end
-		lootLine(("PlusOne: %s is a tie between %s (%s)."):format(e.link, table.concat(names, " and "), describeRoll(first)))
+		lootLine(("%s is a tie between %s (%s)."):format(e.link, table.concat(names, " and "), describeRoll(first)))
 	else
-		local msg = ("PlusOne: %s wins %s (%s)."):format(first.name, e.link, describeRoll(first))
-		if #msg > 255 then msg = ("PlusOne: %s wins %s."):format(first.name, e.link) end
+		local msg = ("%s wins %s (%s)."):format(first.name, e.link, describeRoll(first))
+		if #msg > 255 then msg = ("%s wins %s."):format(first.name, e.link) end
 		lootLine(msg)
 	end
 end
@@ -362,6 +365,9 @@ local function endRoll(e)
 	if not s or not s.open then return false end
 	if ns.Rolls.session == s then ns.Rolls.stop() else s.open = false end
 	ns.Rolls.say("Stop your rolls!")
+	-- Raiders' PlusOne closes its roll window (with quiet raid chat there's no "Stop your rolls!").
+	local dist = groupChannel()
+	if dist then send("Z", tostring(e.itemID or 0), dist) end
 	if e.state == "rolling" then e.state = "rolled" end
 	announceResult(e)
 	changed()
@@ -404,7 +410,7 @@ local function shareRolls(e, winner)
 			if o.state == "corpse" then o.state = "rolled" end
 			local list = Session.ranked(o)
 			if list[1] and list[1].kind then
-				lootLine(("PlusOne: another %s: %s is next in line (%s)."):format(o.link, list[1].name, describeRoll(list[1])))
+				lootLine(("Another %s: %s is next in line (%s)."):format(o.link, list[1].name, describeRoll(list[1])))
 			end
 			if ns.LootWindow then ns.LootWindow.select(o) end
 			return
@@ -425,12 +431,17 @@ local function finish(e, to, kind, plusOne, how)
 	elseif how == "de" then
 		e.state, e.done = "disenchanted", true
 		ns.Actions.disenchant(name, e.itemID)
-		lootLine(("PlusOne: %s goes to %s to disenchant."):format(e.link, name))
+		lootLine(("%s goes to %s to disenchant."):format(e.link, name))
 	else
 		e.state, e.done = "given", true
 		ns.Actions.adjust(name, kind or "M", plusOne and 1 or 0, { itemID = e.itemID })
 		local plus = plusOne and (" (" .. ns.kindLabel(kind or "M") .. " +1)") or ""
-		lootLine(("PlusOne: %s goes to %s%s."):format(e.link, name, plus))
+		local r = e.rolls and e.rolls.rolls[to]
+		if r then
+			lootLine(("%s won %s with %d%s."):format(name, e.link, r.roll, plus), true)
+		else
+			lootLine(("%s goes to %s%s."):format(e.link, name, plus), true)
+		end
 		shareRolls(e, to)
 	end
 	changed()
@@ -634,7 +645,7 @@ function Session.rerollTie(e)
 	ns.Rolls.session = s
 	if e.state ~= "kept" then e.state = "rolling" end
 	startRollTimers(e, REROLL_SECONDS)
-	ns.Rolls.say(("Tie on %s: %s, roll again (%d seconds)."):format(e.link, table.concat(names, ", "), REROLL_SECONDS))
+	ns.Rolls.say(("Tie on %s: %s, roll again (%d seconds)."):format(e.link, table.concat(names, ", "), REROLL_SECONDS), true)
 	local kind = s.rolls[keys[1]].kind or "M"
 	for _, key in ipairs(keys) do
 		local unit = unitOf(key)
@@ -900,6 +911,12 @@ local function onPass(rest, skey)
 	if e and e.itemID and e.itemID == tonumber(rest) then ns.Rolls.pass(skey, e.rolls) end
 end
 
+-- A raider: the loot master stopped the rolls.
+local function onRollsClosed(rest, skey)
+	if not session or skey ~= session.ml or skey == ns.myKey() then return end
+	if ns.RollPopup then ns.RollPopup.rollsClosed(tonumber(rest)) end
+end
+
 -- A raider: we tied for first, roll again.
 local function onReroll(rest, skey)
 	if not session or skey ~= session.ml or skey == ns.myKey() then return end
@@ -913,6 +930,8 @@ function Session.onMessage(kind, rest, sender, skey, dist)
 		if dist == "RAID" or dist == "PARTY" or dist == "WHISPER" then onStart(rest, sender, skey) end
 	elseif kind == "X" then
 		onEnd(rest, skey)
+	elseif kind == "Z" then
+		onRollsClosed(rest, skey)
 	elseif kind == "R" and dist == "WHISPER" then
 		onPass(rest, skey)
 	elseif kind == "T" and dist == "WHISPER" then

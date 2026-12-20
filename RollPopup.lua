@@ -29,7 +29,8 @@ local BARE_LINK = "|Hitem:[^|]+|h%[[^%]]*%]|h"
 -- Lines that link an item without asking anyone to roll on it.
 local NOT_A_CALL = {
 	"award", "congrat", "winner", "%f[%a]won%f[%A]", "%f[%a]wins%f[%A]", "goes to",
-	"stop your rolls", "disenchant",
+	"stop your rolls", "disenchant", "ranking", "nobody rolled", "next in line", "tie between",
+	"now ms %+", "seconds left",
 }
 
 ---------------------------------------------------------------------- who gets it
@@ -469,6 +470,14 @@ end
 function RollPopup.close()
 	current = nil
 	if frame and frame:IsShown() then frame:Hide() end
+end
+
+-- The loot master stopped the rolls on an item (or all, without an itemID).
+function RollPopup.rollsClosed(itemID)
+	if not current or current.preview then return end
+	if itemID and itemID > 0 and current.itemID and current.itemID ~= itemID then return end
+	answered = {}
+	RollPopup.close()
 end
 
 function RollPopup.current()

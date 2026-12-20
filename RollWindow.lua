@@ -136,7 +136,7 @@ function RollWindow.postRanking(list, item)
 		local reroll = r.reroll and r.reroll > 0 and (" reroll " .. r.reroll) or ""
 		parts[#parts + 1] = ("%d) %s %d%s %s%s%s"):format(i, r.name, r.roll, reroll, kind, wish, plus)
 	end
-	local head = ("PlusOne %s: "):format(item or "ranking")
+	local head = item and ("Ranking for %s: "):format(item) or "Ranking: "
 	local msg = head .. table.concat(parts, ", ")
 	while #msg > 250 and #parts > 1 do
 		parts[#parts] = nil

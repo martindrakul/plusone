@@ -83,6 +83,7 @@ Shared with everyone, changed by officer ranks only:
 - the MS and OS roll ranges (default 1-100 and 1-99, the same as Gargul)
 - the lowest item quality logged from Gargul
 - whether TMB wishlists are used (on to start with)
+- **Quiet raid chat** (off to start with): PlusOne posts only what players without the addon need: the roll call ("You have 30 seconds to roll on [item]"), a tie reroll, and who won ("Rai won [item] with 38 (MS +1)."). No countdown, Stop your rolls!, who's first, disenchants, +1 changes or raid +1 mode. Raiders with PlusOne still see it all in their own windows, and their roll window still closes when you stop a roll early
 
 ## How sync works
 

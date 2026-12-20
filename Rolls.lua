@@ -59,9 +59,17 @@ function Rolls.start(itemLink, source)
 	return Rolls.session
 end
 
+-- Quiet raid chat (a guild setting): only roll calls and who won are posted. Players
+-- with PlusOne get the rest from their own PlusOne.
+function ns.quietChat()
+	return ns.Ledger.ready() and ns.Ledger.config().quiet == true
+end
+
 -- Raid warning when we may (leader or assistant in a raid), raid or party chat otherwise.
-function Rolls.say(msg)
+-- essential: still posted with quiet raid chat on (roll calls).
+function Rolls.say(msg, essential)
 	if not ns.inGroup() or ns.lockdown() then return end
+	if not essential and ns.quietChat() then return end
 	local dist = ns.inRaid() and "RAID" or "PARTY"
 	if ns.inRaid() and ((UnitIsGroupLeader and UnitIsGroupLeader("player"))
 		or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))) then
@@ -73,7 +81,7 @@ end
 
 -- The words Gargul uses too, so everyone's roll buttons (PlusOne or Gargul) pick it up.
 function Rolls.announce(itemLink, seconds)
-	Rolls.say(("You have %d seconds to roll on %s"):format(seconds, itemLink))
+	Rolls.say(("You have %d seconds to roll on %s"):format(seconds, itemLink), true)
 end
 
 function Rolls.stop()
