@@ -125,7 +125,7 @@ local function lootThreshold()
 end
 Session.lootThreshold = lootThreshold
 
-local SAVED = { "key", "guid", "link", "itemID", "state", "given", "kind", "plusOne", "how", "done" }
+local SAVED = { "key", "guid", "link", "itemID", "state", "given", "kind", "plusOne", "how", "done", "keptAt" }
 
 local function persist()
 	if not ns.db then return end
@@ -174,6 +174,15 @@ local closeRollsQuietly   -- below, with the rolls
 
 local function endSession(reason)
 	if not session then return end
+	if session.ml == ns.myKey() then
+		local left = {}
+		for _, e in ipairs(items) do
+			if e.state == "kept" and not e.done then left[#left + 1] = e.link end
+		end
+		if #left > 0 then
+			ns.print(("|cffff8800Still in your bags, not awarded:|r %s. Roll them with /po roll and trade them by hand."):format(table.concat(left, ", ")))
+		end
+	end
 	for _, h in pairs(handouts) do ns.cancel(h.timer) end
 	for _, e in ipairs(items) do closeRollsQuietly(e) end
 	handouts = {}
@@ -411,7 +420,7 @@ local function finish(e, to, kind, plusOne, how)
 	e.given, e.kind, e.plusOne, e.how = to, kind, plusOne, how
 	local name = nameOf(to)
 	if how == "keep" then
-		e.state = "kept"
+		e.state, e.keptAt = "kept", ns.now()
 		ns.print(("%s is in your bags. Roll it or award it later, and PlusOne helps you trade it."):format(e.link))
 	elseif how == "de" then
 		e.state, e.done = "disenchanted", true
@@ -662,6 +671,55 @@ function Session.setDisenchanter(key)
 	return true
 end
 
+---------------------------------------------------------------------- taken without PlusOne
+
+-- Loot messages lately: who received which item. They tell us who took an item that
+-- left a corpse without PlusOne.
+local received = {}
+
+local function whoReceived(e)
+	local now = GetTime()
+	for i = #received, 1, -1 do
+		local r = received[i]
+		if now - r.at > 10 then break end
+		if not r.used and e.link and r.link:find(e.link, 1, true) then
+			r.used = true
+			return r.key
+		end
+	end
+	return nil
+end
+
+-- An item left the corpse without PlusOne. Looted by the master looter: it's in their
+-- bags, not awarded, to roll and award later (it goes by trade). Anyone else: handed
+-- out without PlusOne, not logged. The loot message can come a moment after the slot
+-- empties, so wait for it a little.
+local function decideTaken(e, final)
+	if not e.taking then return end
+	local who = whoReceived(e)
+	if not who and final and ns.Trade.findInBags(e.itemID, {}) then who = ns.myKey() end
+	if who == ns.myKey() then
+		e.taking = nil
+		e.state, e.keptAt, e.decision = "kept", ns.now(), nil
+		ns.print(("%s is in your bags, not awarded yet: roll it and award it when you like (it goes by trade)."):format(e.link))
+		changed()
+	elseif who or final then
+		e.taking = nil
+		closeRollsQuietly(e)
+		e.state, e.done, e.decision, e.given = "gone", true, nil, who
+		ns.print(("%s was handed out without PlusOne%s, so it isn't in the loot log."):format(e.link,
+			who and (" (to " .. nameOf(who) .. ")") or ""))
+		changed()
+	end
+end
+
+local function tookOutside(e)
+	if e.taking then return end
+	e.slot, e.taking = nil, true
+	decideTaken(e, false)
+	if e.taking then ns.after(2, function() decideTaken(e, true) end) end
+end
+
 ---------------------------------------------------------------------- the loot window
 
 -- Match the open loot window against our list: new epics are added, items that
@@ -697,15 +755,13 @@ local function scan()
 	end
 	-- Gone from a corpse we can see.
 	for _, e in ipairs(items) do
-		if not e.slot and seen[e.guid] and onCorpse(e) and e.state ~= "giving" then
+		if not e.slot and seen[e.guid] and onCorpse(e) and e.state ~= "giving" and not e.taking then
 			if e.decision and e.decision.sent then
 				-- We gave it, and it's gone: it went through.
 				local d = e.decision
 				finish(e, d.to, d.kind, d.plusOne, d.how)
 			else
-				closeRollsQuietly(e)
-				e.state, e.done, e.decision = "gone", true, nil
-				ns.print(("%s was handed out without PlusOne, so it isn't in the loot log."):format(e.link))
+				tookOutside(e)
 			end
 		end
 	end
@@ -728,11 +784,7 @@ local function slotCleared(slot)
 	if h then succeeded(h) return end
 	for _, e in ipairs(items) do
 		if e.slot == slot and onCorpse(e) then
-			e.slot = nil
-			closeRollsQuietly(e)
-			e.state, e.done, e.decision = "gone", true, nil
-			ns.print(("%s was handed out without PlusOne, so it isn't in the loot log."):format(e.link))
-			changed()
+			tookOutside(e)
 			return
 		end
 	end
@@ -904,6 +956,12 @@ ns.on("CHAT_MSG_LOOT", function(msg)
 			finish(e, d.to, d.kind, d.plusOne, d.how)
 			return
 		end
+	end
+	-- Someone took it without PlusOne: who decides whether it's in our bags.
+	received[#received + 1] = { key = key, link = link, at = GetTime() }
+	while #received > 40 do table.remove(received, 1) end
+	for _, e in ipairs(items) do
+		if e.taking then decideTaken(e, false) end
 	end
 end)
 

@@ -37,6 +37,33 @@ local function rolling(e)
 	return e.rolls ~= nil and e.rolls.open
 end
 
+-- How long an item in our bags can still be traded (seconds, or nil if we can't tell).
+-- Read from the item's tooltip, so not more often than every few seconds.
+local tradeLeftCache = {}
+local function tradeLeft(e)
+	if e.state ~= "kept" or not e.itemID then return nil end
+	local c = tradeLeftCache[e.itemID]
+	if not c or GetTime() - c.at > 5 then
+		c = { at = GetTime(), left = ns.Trade.timeLeft(e.itemID) }
+		tradeLeftCache[e.itemID] = c
+		c.until_ = c.left and (GetTime() + c.left)
+	end
+	return c.until_ and math.max(0, c.until_ - GetTime()) or nil
+end
+
+local function timeText(secs)
+	secs = math.floor(secs)
+	if secs >= 3600 then return ("%dh %02dm"):format(math.floor(secs / 3600), math.floor(secs % 3600 / 60)) end
+	return ("%dm"):format(math.max(1, math.floor(secs / 60)))
+end
+
+-- "in your bags, 3h 12m left to trade"
+local function bagsText(e, short)
+	local left = tradeLeft(e)
+	if short then return "Bags" .. (left and (" · " .. timeText(left)) or "") end
+	return "in your bags" .. (left and (", " .. timeText(left) .. " left to trade") or "")
+end
+
 local function firstRoll(e)
 	local r = ns.Session.ranked(e)[1]
 	return r and r.kind and r or nil
@@ -51,7 +78,8 @@ local function statusText(e, short)
 	elseif e.state == "disenchanted" then
 		return PURPLE .. (short and "DE: " or "Disenchanted by ") .. UI.nameOf(e.given) .. "|r"
 	elseif e.state == "gone" then
-		return GREY .. (short and "Not by PlusOne" or "Handed out without PlusOne") .. "|r"
+		local to = e.given and (" to " .. UI.nameOf(e.given)) or ""
+		return GREY .. (short and "Not by PlusOne" or ("Handed out without PlusOne" .. to)) .. "|r"
 	elseif e.state == "giving" then
 		return "Handing out..."
 	elseif e.state == "waiting" and d and d.sent then
@@ -72,37 +100,65 @@ local function statusText(e, short)
 		else
 			text = short and "Nobody rolled" or "Rolled, nobody wants it"
 		end
-		if e.state == "kept" then text = text .. GREY .. (short and " (bags)" or " (in your bags)") .. "|r" end
+		if e.state == "kept" then text = text .. GREY .. " (" .. bagsText(e, short) .. ")|r" end
 		return text
 	elseif e.state == "kept" then
-		return short and "In your bags" or "In your bags: roll it, then trade it"
+		if short then return ORANGE .. bagsText(e, true) .. "|r" end
+		return ORANGE .. "Not awarded, " .. bagsText(e) .. ".|r Roll it, then Award: it goes by trade."
 	elseif e.state == "rolled" then
 		return short and "Roll again" or GREY .. "Its rolls were lost in a reload: roll it again.|r"
 	end
 	return short and "On the corpse" or "On the corpse: roll it, or Disenchant"
 end
 
--- Items still to hand out first (oldest first), then trades, then what's done (newest first).
-local function rows()
-	local open, done = {}, {}
-	for _, e in ipairs(ns.Session.items()) do
-		if e.done then table.insert(done, 1, { kind = "item", e = e }) else open[#open + 1] = { kind = "item", e = e } end
+-- Items still to hand out, in order: those still on a corpse (oldest first), then
+-- those in our bags by the time left to trade them (least first).
+local function openItems()
+	local corpse, bags = {}, {}
+	for i, e in ipairs(ns.Session.items()) do
+		if not e.done then
+			if e.state == "kept" then
+				bags[#bags + 1] = { e = e, left = tradeLeft(e), at = e.keptAt or 0, i = i }
+			else
+				corpse[#corpse + 1] = e
+			end
+		end
 	end
-	for _, t in ipairs(ns.Trade.pending()) do open[#open + 1] = { kind = "trade", t = t } end
-	for _, r in ipairs(done) do open[#open + 1] = r end
-	return open
+	table.sort(bags, function(a, b)
+		if a.left and b.left and a.left ~= b.left then return a.left < b.left end
+		if (a.left ~= nil) ~= (b.left ~= nil) then return a.left ~= nil end
+		if a.at ~= b.at then return a.at < b.at end
+		return a.i < b.i
+	end)
+	for _, x in ipairs(bags) do corpse[#corpse + 1] = x.e end
+	return corpse
+end
+
+-- What's left to hand out first, then trades, then what's done (newest first).
+local function rows()
+	local out = {}
+	for _, e in ipairs(openItems()) do out[#out + 1] = { kind = "item", e = e } end
+	for _, t in ipairs(ns.Trade.pending()) do out[#out + 1] = { kind = "trade", t = t } end
+	local list = ns.Session.items()
+	for i = #list, 1, -1 do
+		if list[i].done then out[#out + 1] = { kind = "item", e = list[i] } end
+	end
+	return out
 end
 LootWindow.rows = rows
 
 -- The item on the right: the one picked, else the next one to hand out. Once the picked
 -- one is handed out, it moves on to the next (unless it was picked after it was done).
 local function nextOpen(after)
-	local list = ns.Session.items()
-	local from = 0
-	for i, e in ipairs(list) do if e == after then from = i end end
-	for n = 1, #list do
-		local e = list[(from + n - 1) % #list + 1]
-		if not e.done and e ~= after then return e end
+	local list = openItems()
+	if after and not after.done then
+		-- Still open (it stays listed): the one after it, else from the top.
+		for i, e in ipairs(list) do
+			if e == after then return list[i + 1] or (list[1] ~= after and list[1]) or nil end
+		end
+	end
+	for _, e in ipairs(list) do
+		if e ~= after then return e end
 	end
 	return nil
 end
@@ -157,6 +213,21 @@ local function chooseDE(owner, andThen)
 	UI.menu(owner, entries)
 end
 LootWindow.chooseDE = chooseDE
+
+-- Start a session (asking who disenchants if nobody is picked), or end the running one.
+-- owner: what the "Who disenchants?" menu opens from.
+function LootWindow.startOrStop(owner)
+	if ns.Session.active() then
+		ns.Session.stop()
+		return
+	end
+	local de = pendingDE or ns.Session.rememberedDE()
+	if de or not ns.inGroup() then
+		ns.Session.start(de)
+	else
+		chooseDE(owner, function(key) ns.Session.start(key) end)
+	end
+end
 
 local function give(e, key, kind, plusOne)
 	ns.Session.give(e, key, kind, plusOne, "pick")
@@ -519,19 +590,7 @@ local function build()
 		tt:AddLine("Raiders roll with the PlusOne roll buttons or /roll.", 0.7, 0.7, 0.7, true)
 	end)
 
-	frame.toggle = UI.button(frame, "Start session", 120, function(self)
-		if ns.Session.active() then
-			ns.Session.stop()
-			return
-		end
-		local de = pendingDE or ns.Session.rememberedDE()
-		if de or not ns.inGroup() then
-			ns.Session.start(de)
-		else
-			-- Pick the disenchanter first.
-			chooseDE(self, function(key) ns.Session.start(key) end)
-		end
-	end)
+	frame.toggle = UI.button(frame, "Start session", 120, function(self) LootWindow.startOrStop(self) end)
 	frame.toggle:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -26)
 
 	local deLabel = UI.label(frame, "GameFontNormalSmall", "Disenchanter")

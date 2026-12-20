@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.0
+
+- **Minimap button:** left-click opens PlusOne; right-click opens the loot window or shows/hides the loot session button. Drag it around the minimap. `/po minimap` hides or shows it
+- **Loot it now, roll it later:** an item the master looter loots for themselves (from the game's own loot window too) is no longer treated as handed out. It stays on the list as in your bags, not awarded: roll it and Award it whenever you like, and it goes by trade. The list shows what's still on a corpse first, then what's in your bags by the time left to trade it, with that time. Ending the session reminds you of anything still in your bags. Items given to someone else from the game's window say who got them
+- **Loot session button** (officers): a small floating button you can drag anywhere. Left-click opens or closes the loot window; it glows green while a session runs, with the number of items still to hand out. It can't start or end a session, so a stray click can't end one. Right-click or `/po lootbutton` hides it
+
 ## 3.4.0
 
 - **Loot sessions in one window, like Gargul.** The items are on the left; the picked item is on the right with its rolls, ranked by wishlist and +1s as they come in, Start roll / **Stop roll** (ends it early), the MS +1 / OS +1 boxes, Award and Disenchant. After each item it moves on to the next one. The separate Rolls window no longer opens for the loot master

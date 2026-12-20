@@ -4,7 +4,7 @@
 
 local ADDON_DIR = arg[1] or "."
 local FILES = { "Libs/LibStub/LibStub.lua", "Libs/LibDeflate/LibDeflate.lua", "Core.lua", "Guild.lua", "Ledger.lua", "Comm.lua", "Sync.lua", "Raid.lua", "Rolls.lua", "Gargul.lua", "Wishlist.lua", "TMBImport.lua", "Transfer.lua", "LootSession.lua", "Trade.lua",
-	"UI.lua", "AddItem.lua", "RollWindow.lua", "RollPopup.lua", "LootWindow.lua", "Commands.lua" }
+	"UI.lua", "AddItem.lua", "RollWindow.lua", "RollPopup.lua", "LootWindow.lua", "Buttons.lua", "Commands.lua" }
 
 ---------------------------------------------------------------- clock & timers
 local clock = 1000
@@ -378,6 +378,7 @@ local function newClient(first, last, opts)
 	env.RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
 	env.RAID_CLASS_COLORS = setmetatable({}, { __index = function() return { colorStr = "ffffffff" } end })
 	env.UIParent = newObject(c, "Frame")
+	env.Minimap = newObject(c, "Frame")
 	env.GameTooltip = newObject(c, "Frame")
 	env.UISpecialFrames = {}
 	env.SlashCmdList = {}
@@ -579,6 +580,19 @@ local function newClient(first, last, opts)
 				c.bag[slot] = nil
 				c.fire("TRADE_PLAYER_ITEM_CHANGED")
 			end
+		end,
+	}
+	-- Tooltips of bag items: bound loot says how long it can still be traded.
+	env.BIND_TRADE_TIME_REMAINING = "You may trade this item with players that were also eligible to loot this item for the next %s."
+	env.C_TooltipInfo = {
+		GetBagItem = function(bag, slot)
+			local id = bag == 0 and c.bag[slot]
+			if not id then return nil end
+			local left = c.tradeLeft and c.tradeLeft[id]
+			if left == nil then left = "3 hours 59 min" end
+			local lines = { { leftText = "Item " .. id } }
+			if left then lines[2] = { leftText = env.BIND_TRADE_TIME_REMAINING:format(left) } end
+			return { lines = lines }
 		end,
 	}
 	env.TradeFrame = newObject(c, "Frame")
@@ -2494,8 +2508,43 @@ do
 	advance(1)
 	eq(boots.state, "gone", "an item handed out without PlusOne is noticed")
 	eq(counts(ofi, "Rai Der"), raiBefore2, "and not logged")
-	check(printedContains(ofi, "handed out without PlusOne"), "the master looter is told")
+	check(printedContains(ofi, "handed out without PlusOne (to Rai Der)"), "the master looter is told who got it")
 	ofi.closeLoot()
+
+	-- The master looter loots items for themselves (to roll and trade later): not awarded.
+	local boss6 = corpse({ { 31060, "Gem of Later" }, { 31061, "Idol of Sooner" }, { 31062, "Charm of Elsewhere" } })
+	ofi.openLoot(boss6)
+	local gem, idol, charm = entryOf(31060), entryOf(31061), entryOf(31062)
+	ofi.tradeLeft = { [31060] = "3 hours 40 min", [31061] = "1 hour 5 min" }
+	local ofiMS0, ofiOS0 = counts(ofi, "Ofi Cer")
+	ofi.env.GiveMasterLoot(gem.slot, 1)
+	ofi.env.GiveMasterLoot(idol.slot, 1)
+	advance(1)
+	check(gem.state == "kept" and not gem.done and idol.state == "kept",
+		"an item the master looter loots for themselves isn't awarded: it's in their bags")
+	local ofiMS1, ofiOS1 = counts(ofi, "Ofi Cer")
+	check(ofiMS1 == ofiMS0 and ofiOS1 == ofiOS0 and not logged(ofi, "ofi cer", 31060), "and nothing is logged")
+	check(printedContains(ofi, "is in your bags, not awarded yet"), "the master looter is told")
+	ofi.closeLoot()
+	local pos = {}
+	for i, r in ipairs(ofi.ns.LootWindow.rows()) do if r.kind == "item" then pos[r.e] = i end end
+	check(pos[charm] < pos[idol] and pos[idol] < pos[gem],
+		"the loot window lists what's still on a corpse, then what's in your bags by the time left to trade")
+	ofi.ns.LootWindow.select(idol)
+	check(P.state:GetText():find("1h 0%dm left to trade") ~= nil, "with the time left to trade")
+	check(P.rollBtn:IsShown() and P.rollBtn:GetText() == "Start roll", "it can still be rolled")
+	P.rollBtn:Click()
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 60 (1-100)")
+	ofi.ns.Session.stopRoll(idol)
+	local boaMS6 = counts(ofi, "Boa Woa")
+	tickPlus(P.plusMS)
+	LW.award:Click()
+	check(idol.state == "given" and counts(ofi, "Boa Woa") == boaMS6 + 1, "and awarded later, with its +1 then")
+	local idolTrade
+	for _, t in ipairs(ofi.ns.Trade.pending()) do if t.itemID == 31061 and t.to == "boa woa" then idolTrade = t end end
+	check(idolTrade ~= nil, "it goes on the trade list")
+	ofi.ns.Trade.remove(idolTrade)
+	ofi.tradeLeft = nil
 
 	-- The master looter reloads in the middle of a session.
 	local boss3 = corpse({ { 31011, "Cape of Reloads" } })
@@ -2509,6 +2558,9 @@ do
 	check(ofi.ns.Session.isLootMaster(), "after a reload the master looter's session is still running")
 	local cape = entryOf(31011)
 	check(cape ~= nil and cape.state == "corpse", "with its list")
+	local gemAgain = entryOf(31060)
+	check(gemAgain ~= nil and gemAgain.state == "kept" and gemAgain.keptAt ~= nil and not gemAgain.done,
+		"items in your bags are still listed, not awarded, when they were looted")
 	ofi.openLoot(boss3)
 	ofi.ns.Session.give(entryOf(31011), "boa woa", "M", false, "pick")
 	advance(1)
@@ -2527,6 +2579,8 @@ do
 	setMasterLooter("raidL", "boa woa")
 	advance(3)
 	check(not ofi.ns.Session.active(), "the session ends when you're not the master looter any more")
+	check(printedContains(ofi, "Still in your bags, not awarded") and printedContains(ofi, "Gem of Later"),
+		"the master looter is reminded of what's still in their bags")
 	check(printedContains(ofi, "not the master looter any more"), "with a message")
 	check(not rai.ns.Session.active(), "for everyone")
 
@@ -2553,14 +2607,76 @@ do
 	ofi.menu:pick("Boa Woa")
 	advance(3)
 	check(ofi.ns.Session.active() and ofi.ns.Session.disenchanter() == "boa woa", "then starts with them")
+	check(ofi.env.PlusOneLootButton.glow:IsShown(), "the loot session button glows while the session runs")
 	eq(rai.ns.Session.disenchanter(), "boa woa", "(everyone knows)")
 	eq(ofi.ns.db.settings.lastDE, "boa woa", "and remembers them for next time")
+	ofi.ns.Session.stop()
+	advance(3)
+
+	check(not ofi.env.PlusOneLootButton.glow:IsShown(), "and stops when it ends")
+	ofi.ns.Session.start()
+	advance(3)
+	check(ofi.ns.Session.active() and ofi.ns.Session.disenchanter() == "boa woa", "(a session with last time's disenchanter)")
+	ofi.menu = nil
+	ofi.env.PlusOneLootButton:Click("RightButton")
+	check(ofi.menu and ofi.menu:find("End") == nil and ofi.menu:find("Start") == nil,
+		"the loot session button can't start or end a session, so a stray click can't end one")
 	ofi.ns.Session.stop()
 	advance(3)
 
 	ofi.ns.LootWindow.hide()
 	disband("raidL")
 	advance(2)
+end
+
+print("-- minimap and loot session buttons")
+do
+	local function shown(c, name) return c.env[name] ~= nil and c.env[name]:IsShown() end
+	check(shown(ofi, "PlusOneMinimapButton") and shown(mem, "PlusOneMinimapButton"), "everyone gets a minimap button")
+	if ofi.env.PlusOneFrame then ofi.env.PlusOneFrame:Hide() end
+	ofi.env.PlusOneMinimapButton:Click("LeftButton")
+	check(shown(ofi, "PlusOneFrame"), "left-click opens PlusOne")
+	ofi.env.PlusOneMinimapButton:Click("LeftButton")
+	check(not ofi.env.PlusOneFrame:IsShown(), "and closes it")
+	check(shown(ofi, "PlusOneLootButton"), "officers get the floating loot session button")
+	check(not shown(mem, "PlusOneLootButton"), "members don't")
+	ofi.ns.LootWindow.hide()
+	ofi.env.PlusOneLootButton:Click("LeftButton")
+	check(ofi.env.PlusOneLootFrame:IsShown(), "left-clicking it opens the loot window")
+	ofi.env.PlusOneLootButton:Click("LeftButton")
+	check(not ofi.env.PlusOneLootFrame:IsShown(), "and closes it")
+
+	ofi.menu = nil
+	ofi.env.PlusOneMinimapButton:Click("RightButton")
+	check(ofi.menu and ofi.menu:find("Hide the loot session button") ~= nil, "the minimap button's menu can hide the loot session button")
+	ofi.menu:pick("Hide the loot session button")
+	check(not shown(ofi, "PlusOneLootButton"), "(hidden)")
+	ofi.env.PlusOneMinimapButton:Click("RightButton")
+	ofi.menu:pick("Show the loot session button")
+	check(shown(ofi, "PlusOneLootButton"), "and show it again")
+	mem.menu = nil
+	mem.env.PlusOneMinimapButton:Click("RightButton")
+	check(mem.menu and mem.menu:find("loot session button") == nil, "members' menu doesn't offer it")
+	ofi.env.PlusOneLootButton:Click("RightButton")
+	ofi.menu:pick("Hide this button")
+	check(not shown(ofi, "PlusOneLootButton") and ofi.ns.db.ui.lootButton.hidden, "the button can hide itself, and stays hidden")
+	ofi.env.SlashCmdList.PLUSONE("lootbutton")
+	check(shown(ofi, "PlusOneLootButton"), "/po lootbutton brings it back")
+
+	ofi.env.PlusOneMinimapButton:Click("RightButton")
+	ofi.menu:pick("Hide this minimap button")
+	check(not shown(ofi, "PlusOneMinimapButton") and printedContains(ofi, "/po minimap"), "the minimap button can be hidden, saying how to get it back")
+	ofi.env.SlashCmdList.PLUSONE("minimap")
+	check(shown(ofi, "PlusOneMinimapButton"), "/po minimap brings it back")
+	local mm = ofi.env.PlusOneMinimapButton
+	function ofi.env.Minimap:GetCenter() return 100, 100 end
+	function ofi.env.Minimap:GetEffectiveScale() return 1 end
+	ofi.env.GetCursorPosition = function() return 100, 180 end
+	mm._scripts.OnDragStart(mm)
+	mm._scripts.OnUpdate(mm, 0.1)
+	mm._scripts.OnDragStop(mm)
+	eq(math.floor(ofi.ns.db.ui.minimap.angle + 0.5), 90, "dragging moves it around the minimap, and it stays there")
+	check(mm._scripts.OnUpdate == nil, "(and stops following the mouse when you let go)")
 end
 
 print("-- TMB import")

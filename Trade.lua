@@ -71,21 +71,57 @@ end
 
 local tradeTimePrefix
 local function canStillTrade(bag, slot)
+	if not tradeTimePrefix then
+		local s = BIND_TRADE_TIME_REMAINING or "You may trade this item with players that were also eligible to loot this item for the next %s."
+		tradeTimePrefix = (s:match("^(.-)%%") or s):lower()
+	end
 	local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
 	if not info then return false end
 	if not info.isBound then return true end
 	-- Bound from group loot: the tooltip says how long it can still be traded.
 	if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return true end
-	if not tradeTimePrefix then
-		local s = BIND_TRADE_TIME_REMAINING or "You may trade this item with players that were also eligible to loot this item for the next %s."
-		tradeTimePrefix = (s:match("^(.-)%%") or s):lower()
-	end
 	local data = C_TooltipInfo.GetBagItem(bag, slot)
 	for _, line in ipairs(data and data.lines or {}) do
 		local text = line.leftText
 		if type(text) == "string" and ns.readable(text) and text:lower():find(tradeTimePrefix, 1, true) then return true end
 	end
 	return false
+end
+
+-- "3 hours 59 min" -> seconds.
+local function duration(text)
+	local total, any = 0, false
+	for n, unit in text:gmatch("(%d+)%s*(%a+)") do
+		local u = unit:lower():sub(1, 1)
+		local mult = (u == "d" and 86400) or (u == "h" and 3600) or (u == "m" and 60) or (u == "s" and 1) or nil
+		if mult then total, any = total + tonumber(n) * mult, true end
+	end
+	return any and total or nil
+end
+
+-- How long an item in our bags can still be traded, in seconds: the soonest of our
+-- copies. nil when we can't tell, or it isn't bound (no limit).
+function Trade.timeLeft(itemID)
+	if not itemID or not (C_Container and C_Container.GetContainerNumSlots) then return nil end
+	if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return nil end
+	canStillTrade(0, 0)   -- (sets up the prefix)
+	local best
+	for bag = 0, 4 do
+		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+			if C_Container.GetContainerItemID(bag, slot) == itemID then
+				local data = C_TooltipInfo.GetBagItem(bag, slot)
+				for _, line in ipairs(data and data.lines or {}) do
+					local text = line.leftText
+					if type(text) == "string" and ns.readable(text) and tradeTimePrefix then
+						local at = text:lower():find(tradeTimePrefix, 1, true)
+						local secs = at and duration(text:sub(at + #tradeTimePrefix))
+						if secs and (not best or secs < best) then best = secs end
+					end
+				end
+			end
+		end
+	end
+	return best
 end
 
 local function findInBags(itemID, used)

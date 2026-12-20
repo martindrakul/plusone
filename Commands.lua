@@ -15,6 +15,8 @@ local function help()
 		"/po wishlist update - share the TMB wishlists from Gargul (officers)",
 		"/po tmb - paste a TMB export to share its wishlists (officers)",
 		"/po session [start|stop] - loot session: hand out master loot with PlusOne",
+		"/po lootbutton [show|hide] - the floating loot session button (officers)",
+		"/po minimap [show|hide] - the minimap button",
 		"/po de <name> - the loot session's disenchanter",
 		"/po add <name> ms|os [note] - give a +1 (officers)",
 		"/po remove <name> ms|os [note] - take a +1 back (officers)",
@@ -87,6 +89,18 @@ SlashCmdList["PLUSONE"] = function(input)
 		ns.RollWindow.show()
 	elseif cmd == "stop" then
 		ns.Rolls.stop()
+	elseif cmd == "minimap" then
+		local v = rest:lower()
+		local show
+		if v == "show" or v == "on" then show = true elseif v == "hide" or v == "off" then show = false
+		else show = not ns.Buttons.minimapShown() end
+		ns.Buttons.setMinimap(show)
+	elseif cmd == "lootbutton" then
+		local v = rest:lower()
+		local show
+		if v == "show" or v == "on" then show = true elseif v == "hide" or v == "off" then show = false
+		else show = not ns.Buttons.lootButtonShown() end
+		ns.Buttons.setLootButton(show)
 	elseif cmd == "buttons" or cmd == "rollbuttons" then
 		ns.RollPopup.command(rest)
 	elseif cmd == "tmb" or cmd == "import" then

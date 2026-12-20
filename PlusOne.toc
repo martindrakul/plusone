@@ -29,4 +29,5 @@ AddItem.lua
 RollWindow.lua
 RollPopup.lua
 LootWindow.lua
+Buttons.lua
 Commands.lua
