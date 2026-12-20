@@ -15,7 +15,7 @@ local GREY = "|cff808080"
 
 UI.state = {
 	tab = "standings",
-	filter = nil,          -- "raid", "online", "guild", "plus"; nil = raid when in one, else guild
+	filter = nil,          -- "raid", "online", "max", "guild", "plus"; nil = raid when in one, else max level
 	sortKey = "name",
 	sortAsc = true,
 	search = "",
@@ -449,13 +449,16 @@ end
 local FILTERS = {
 	{ id = "raid", text = "My group" },
 	{ id = "online", text = "Online" },
+	{ id = "max", text = "Max level" },
 	{ id = "guild", text = "Whole guild" },
 	{ id = "plus", text = "Has +1s" },
 }
 
 local function currentFilter()
-	return UI.state.filter or (ns.inGroup() and "raid" or "guild")
+	return UI.state.filter or (ns.inGroup() and "raid" or "max")
 end
+
+UI.currentFilter = currentFilter
 
 local function standingsItems()
 	local st = Ledger.standings()
@@ -479,6 +482,11 @@ local function standingsItems()
 		for key, name in pairs(Guild.groupKeys()) do add(key, name) end
 	elseif filter == "online" then
 		for key, m in pairs(Guild.members) do if m.online then add(key, m.name) end end
+	elseif filter == "max" then
+		local top = Guild.maxLevel()
+		for key, m in pairs(Guild.members) do
+			if not top or not m.level or m.level >= top then add(key, m.name) end
+		end
 	elseif filter == "guild" then
 		for key, m in pairs(Guild.members) do add(key, m.name) end
 	else

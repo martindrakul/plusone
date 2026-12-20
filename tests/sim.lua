@@ -370,7 +370,7 @@ local function newClient(first, last, opts)
 		local m = rosterList()[i]
 		if not m then return nil end
 		local note = myRank() <= 2 and m.note or ""
-		return m.first .. " " .. m.last .. "-Normal", RANKS[m.rank + 1], m.rank, 60, m.class, "Zone", "", note,
+		return m.first .. " " .. m.last .. "-Normal", RANKS[m.rank + 1], m.rank, m.level or 60, m.class, "Zone", "", note,
 			m.online, 0, m.class, 0, 0, false, false, 4, m.guid
 	end
 	env.GuildControlGetNumRanks = function() return #RANKS end
@@ -1609,6 +1609,26 @@ do
 	local count = 0
 	for _, r in ipairs(ofi.ns.UI.standingsItems()) do count = count + 1 check(r.key ~= "pu gger", "only guild members") end
 	check(count >= 5, "the whole guild is listed")
+	-- Max level: the default outside a group.
+	roster["mem ber"].level = 42
+	ofi.env.C_GuildInfo.GuildRoster()
+	advance(2)
+	check(ofi.ns.Guild.members["mem ber"].level == 42, "(the roster has levels)")
+	ofi.ns.UI.state.filter = nil
+	local realInGroup = ofi.ns.inGroup
+	ofi.ns.inGroup = function() return false end
+	eq(ofi.ns.UI.currentFilter(), "max", "outside a group, Standings shows max level characters by default")
+	ofi.ns.inGroup = function() return true end
+	eq(ofi.ns.UI.currentFilter(), "raid", "in a group, your group")
+	ofi.ns.inGroup = realInGroup
+	ofi.ns.UI.state.filter = "max"
+	local maxShown = {}
+	for _, r in ipairs(ofi.ns.UI.standingsItems()) do maxShown[r.key] = true end
+	check(not maxShown["mem ber"] and maxShown["rai der"] and maxShown["ofi cer"], "the Max level filter leaves out lower levels")
+	roster["mem ber"].level = nil
+	ofi.env.C_GuildInfo.GuildRoster()
+	advance(2)
+	ofi.ns.UI.state.filter = "guild"
 	ofi.ns.UI.playerMenu(main, "rai der")
 	raiNow = counts(boa, "Rai Der")
 	ofi.menu:pick("Give MS +1")

@@ -45,7 +45,7 @@ function Guild.refresh()
 
 	local members = {}
 	for i = 1, total do
-		local name, rankName, rankIndex, _, _, _, _, _, online, _, classFile = GetGuildRosterInfo(i)
+		local name, rankName, rankIndex, level, _, _, _, _, online, _, classFile = GetGuildRosterInfo(i)
 		local key = ns.key(name)
 		if key then
 			members[key] = {
@@ -53,6 +53,7 @@ function Guild.refresh()
 				rankIndex = rankIndex,
 				rankName = rankName,
 				classFile = classFile,
+				level = tonumber(level),
 				online = online and true or false,
 			}
 		end
@@ -124,6 +125,16 @@ end
 ---------------------------------------------------------------------- guild or not
 
 -- Is this player in our guild? Until the roster has loaded we can't tell, so yes.
+-- The highest level in the guild: max level, without trusting the client's idea of
+-- the level cap.
+function Guild.maxLevel()
+	local top
+	for _, m in pairs(Guild.members) do
+		if m.level and (not top or m.level > top) then top = m.level end
+	end
+	return top
+end
+
 function Guild.has(key)
 	if not key then return false end
 	if not Guild.loaded then return true end

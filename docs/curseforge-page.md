@@ -34,7 +34,7 @@ Running a +1 loot system means keeping track of who got what, raid after raid. P
 
 ## Features
 
-- **MS +1 and OS +1 standings** for the whole guild: search, filter by your group, online members or the whole guild, and sort by any column.
+- **MS +1 and OS +1 standings** for the whole guild: search, filter by your group, online members, max level or the whole guild, and sort by any column.
 - **Loot log:** every item a guild member received, newest first: the day, the item, who got it, MS or OS, and whether it came with a +1. Search, filter by date and by +1, and link items in chat.
 - **Move data by hand:** an officer who won't be online with the others can export everything as one block of text, and another officer imports it. Nothing is ever doubled.
 - **Gargul integration:** items you hand out with Gargul are logged automatically, with a +1 only when you tick Gargul's +1 box (OS +1 with its offspec box too). Edit or delete the award in Gargul and PlusOne follows. Disenchants are never counted. PlusOne also fills in Gargul's own +1 column, so Gargul's roll table ranks rolls the same way.

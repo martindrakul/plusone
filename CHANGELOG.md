@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.1
+
+- **Max level filter in Standings**, and it's the default outside a group (instead of the whole guild). In a group it still shows your group first. Max level is the highest level in the guild
+
 ## 3.6.0
 
 - **Raid chat without the "PlusOne:" label**, and the winner line now says the roll: "Rai won [item] with 38 (MS +1)."

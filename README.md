@@ -16,7 +16,7 @@ Get it from CurseForge: search for PlusOne in the CurseForge app, or download th
 
 `/po` opens the window. It's built from Blizzard's own frames, with tabs along the bottom:
 
-- **Standings:** everyone's MS and OS +1s, rank and the last item they got. Search by name, filter by your group, online members, the whole guild or only people with +1s. Click a column header to sort. Double-click a name to see their loot.
+- **Standings:** everyone's MS and OS +1s, rank and the last item they got. Search by name, filter by your group, online members, max level characters (the default outside a group), the whole guild or only people with +1s. Click a column header to sort. Double-click a name to see their loot.
 - **Loot:** every item logged, newest first: the day it was received, the item, who got it, MS or OS, and whether it came with a +1. Search by player or item, filter by date and by +1. Shift-click an item to link it.
 - **History:** every change, with who made it and when, including undone entries (greyed out).
 - **Settings**, **Data** and the **Export** buttons only show for those who can change +1s (see below).
