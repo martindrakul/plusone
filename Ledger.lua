@@ -257,7 +257,9 @@ function Ledger.digest()
 	local weeks = Ledger.weeks()
 	local list, total = {}, 0
 	for w, info in pairs(weeks) do
-		list[#list + 1] = ("%d:%d:%d"):format(w, info.n, info.h)
+		-- The hash goes up to 2^32: %d would overflow the game's 32-bit format. %.0f
+		-- writes the same digits, so the digest matches older versions where they worked.
+		list[#list + 1] = ("%d:%d:%.0f"):format(w, info.n, info.h)
 		total = total + info.n
 	end
 	table.sort(list)

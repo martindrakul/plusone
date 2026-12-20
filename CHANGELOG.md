@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.1
+
+- **Fixed: syncing could stop completely.** PlusOne fingerprints its data to compare it with other players. When a fingerprint was above about 2.1 billion (it can go up to 4.3 billion), the game's number formatting refused it and PlusOne errored instead: no syncing, no "Who has PlusOne?" answer, and an empty Status on the Settings page. Anyone whose data happened to hit this stopped sending and receiving changes, including guild settings. Update and everyone catches up the next time they're online together
+
 ## 3.2.0
 
 - **A +1 only when you pick one.** Quest items, recipes and anything else nobody should pay a +1 for were counted as MS +1s. Now:

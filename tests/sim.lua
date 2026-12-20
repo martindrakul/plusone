@@ -223,6 +223,28 @@ local function applyTemplate(c, o, template, parent)
 end
 
 ---------------------------------------------------------------- client factory
+-- The game's string.format stores %d (and %i %c %o %u %x %X) arguments in a 32-bit
+-- int and errors above 2147483647; plain Lua doesn't. Do what the game does.
+do
+	local rawFormat = string.format
+	local INT_MAX = 2147483647
+	string.format = function(fmt, ...) -- luacheck: ignore 122
+		if type(fmt) == "string" and fmt:find("%", 1, true) then
+			local args, i = { ... }, 0
+			for conv in fmt:gmatch("%%[-+ #0]*%d*%.?%d*([%a%%])") do
+				if conv ~= "%" then
+					i = i + 1
+					local v = tonumber(args[i])
+					if conv:find("^[dicouxX]$") and v and (v > INT_MAX or v < -INT_MAX - 1) then
+						error("integer overflow attempting to store " .. rawFormat("%.0f", v), 2)
+					end
+				end
+			end
+		end
+		return rawFormat(fmt, ...)
+	end
+end
+
 local corpses, lastCorpse = {}, 100
 local setMasterLooter
 
@@ -773,6 +795,21 @@ boa.ns.Actions.undo(reset.id)
 advance(3)
 eq(counts(rai, "Rai Der"), 1, "undoing the reset brings MS back")
 eq(digest(boa), digest(mem), "everyone has the same data")
+do
+	-- The game's %d stops at 2^31; week hashes go up to 2^32 (the guild's real data had
+	-- 4238139429). Make every hash that big for a moment: nothing may break.
+	local realHash = boa.ns.hash
+	boa.ns.hash = function() return 4238139429 end
+	boa.ns.Ledger.insert({ ty = "A", id = boa.ns.Ledger.newId(), t = boa.ns.now(), by = "Ofi Cer", p = "Rai Der", k = "M", d = 0, n = "big hash" })
+	local okDigest = pcall(boa.ns.Ledger.digest)
+	local okHello = pcall(boa.ns.Sync.hello)
+	boa.ns.hash = realHash
+	boa.ns.Ledger.insert({ ty = "A", id = boa.ns.Ledger.newId(), t = boa.ns.now(), by = "Ofi Cer", p = "Rai Der", k = "M", d = 0, n = "small hash" })
+	check(okDigest, "a week hash above 2^31 doesn't break the digest")
+	check(okHello, "nor saying hello")
+	eq(("%d:%d:%.0f"):format(7, 3, 123456), "7:3:123456", "(small hashes are written the same as before)")
+	advance(30)
+end
 
 print("-- late joiner catches up")
 local so = newClient("So", "Cial")
