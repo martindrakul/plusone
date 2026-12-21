@@ -416,6 +416,8 @@ local function newClient(first, last, opts)
 		InChatMessagingLockdown = function() return c.lockdown end,
 		SendChatMessage = function(msg, dist)
 			assert(dist == "RAID" or dist == "PARTY" or dist == "RAID_WARNING", "chat to " .. tostring(dist))
+			if dist == "RAID_WARNING" and c.refuseRaidWarnings then error("not allowed") end
+			c.chatDist = dist
 			assert(#msg <= 255, "chat message too long")
 			c.raidChat[#c.raidChat + 1] = msg
 		end,
@@ -2169,6 +2171,7 @@ do
 	check(ofi.ns.Raid.isMasterLooter(), "the leader becomes the master looter")
 	eq(groups.raidL.threshold, nil, "the loot threshold is left alone")
 	check(ofi.ns.Session.isLootMaster(), "and the session starts")
+	check(printedContains(ofi, "Roll calls go out as raid warnings"), "saying the roll calls go out as raid warnings")
 	advance(3)
 	local everyone = true
 	for _, c in ipairs(raiders) do everyone = everyone and c.ns.Session.active() and c.ns.Session.info().ml == "ofi cer" end
@@ -2236,6 +2239,7 @@ do
 	ofi.ns.RollWindow.hide()
 	P.rollBtn:Click()
 	check(chatSince(chat0, "You have 30 seconds to roll on"), "rolls open with a raid warning and 30 seconds")
+	eq(ofi.chatDist, "RAID_WARNING", "(as a raid warning)")
 	eq(P.rollBtn:GetText(), "Stop roll", "the button turns into Stop roll")
 	check(not (ofi.env.PlusOneRollFrame and ofi.env.PlusOneRollFrame:IsShown()), "the rolls are in the loot window, not a second window")
 	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[chat0 + 1], "Ofi Cer") end
@@ -2411,6 +2415,11 @@ do
 	check(P.answers:GetText():find("Rolled 3", 1, true) ~= nil, "typed rolls count as answers")
 	ofi.ns.Session.stopRoll(staff)
 	check(lastRaid("Mem Ber wins"), "and the raid is told who's first")
+	advance(45)
+	check(not printedContains(ofi, "haven't awarded it yet"), "(no reminder for a minute)")
+	advance(30)
+	check(printedContains(ofi, "Mem Ber won") and printedContains(ofi, "but you haven't awarded it yet!"),
+		"won but not awarded after a minute: the loot master gets a reminder")
 	ofi.closeLoot()
 
 	-- Quiet raid chat: only the roll call, a tie reroll and who won.
@@ -2505,7 +2514,9 @@ do
 	eq(axe.state, "waiting", "awarded away from the corpse, it waits for the corpse to be opened")
 	check(not has(rai, 31090), "(not handed out yet)")
 	LW.award:Click()
-	advance(1)
+	advance(75)
+	check(printedContains(ofi, "Rai Der won") and printedContains(ofi, "but it's still on the corpse: loot it to hand it out!"),
+		"awarded but the corpse wasn't looted: the loot master gets a reminder")
 	ofi.openLoot(farCorpse)
 	advance(2)
 	check(has(rai, 31090) and axe.state == "given", "opening the corpse again hands it out")
@@ -2513,6 +2524,24 @@ do
 	local wonLines = 0
 	for i = axeChat + 1, #ofi.raidChat do if ofi.raidChat[i]:find(" won ", 1, true) then wonLines = wonLines + 1 end end
 	eq(wonLines, 1, "and one award line in chat")
+	local reminders = 0
+	for _, line in ipairs(ofi.printed) do if line:find("Axe of Distance", 1, true) and line:find("still on the corpse", 1, true) then reminders = reminders + 1 end end
+	advance(300)
+	local after = 0
+	for _, line in ipairs(ofi.printed) do if line:find("Axe of Distance", 1, true) and line:find("still on the corpse", 1, true) then after = after + 1 end end
+	eq(after, reminders, "no more reminders once it's handed out")
+
+	-- The game refuses a raid warning: the roll call goes to raid chat instead.
+	ofi.refuseRaidWarnings = true
+	local rwCorpse = corpse({ { 31091, "Shield of Refusal" } })
+	ofi.openLoot(rwCorpse)
+	chat0 = #ofi.raidChat
+	ofi.ns.Session.roll(entryOf(31091))
+	check(chatSince(chat0, "You have 30 seconds to roll on") and ofi.chatDist == "RAID", "refused as a raid warning, the roll call goes to raid chat")
+	check(printedContains(ofi, "The game wouldn't post a raid warning"), "and the loot master is told why")
+	ofi.ns.Session.stopRoll(entryOf(31091))
+	ofi.refuseRaidWarnings = nil
+	ofi.closeLoot()
 	ofi.closeLoot()
 	ofi.openLoot(trash)
 

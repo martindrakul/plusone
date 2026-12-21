@@ -22,6 +22,7 @@ read_globals = {
   "LibStub", "GetLootThreshold", "GetNumLootItems", "GetLootSlotLink", "GetLootSlotInfo", "GetLootSourceInfo",
   "GetMasterLootCandidate", "GiveMasterLoot", "LOOT_ITEM", "LOOT_ITEM_SELF", "C_Container",
   "UnitIsGroupAssistant", "C_TooltipInfo", "BIND_TRADE_TIME_REMAINING",
-  "Minimap", "GetMinimapShape", "GetCursorPosition",
+  "Minimap", "GetMinimapShape", "GetCursorPosition", "IsEveryoneAssistant",
+  "RaidNotice_AddMessage", "RaidWarningFrame", "ChatTypeInfo",
   "TradeFrame", "GetTradePlayerItemLink", "ERR_TRADE_COMPLETE", "InitiateTrade", "CheckInteractDistance",
 }

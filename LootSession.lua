@@ -29,6 +29,8 @@ ns.Session = Session
 
 local HANDOUT_WAIT = 1.5   -- a hand-out that hasn't cleared its slot by then didn't go through
 local COUNTDOWN = 5        -- the last seconds of a roll are counted down in chat
+local REMIND_AFTER = 60    -- someone won an item that's still on the corpse: remind after this...
+local REMIND_EVERY = 120   -- ...and again this often until it's handed out
 local REROLL_SECONDS = 15
 
 local session           -- { id, ml, mlName, de, started }
@@ -175,8 +177,14 @@ end
 
 local closeRollsQuietly   -- below, with the rolls
 
+local remindTicker
+
 local function endSession(reason)
 	if not session then return end
+	if remindTicker then
+		remindTicker:Cancel()
+		remindTicker = nil
+	end
 	if session.ml == ns.myKey() then
 		local left = {}
 		for _, e in ipairs(items) do
@@ -824,6 +832,45 @@ function Session.outsiders()
 	return out
 end
 
+-- Someone won an item that's still on the corpse: awarded, but the corpse hasn't been
+-- looted since (we were away from it), or rolled with a clear winner but not awarded.
+-- Returns who won it and which.
+local function wonButNotHandedOut(e)
+	if e.done or e.taking or e.state == "kept" or e.state == "giving" then return nil end
+	if e.state == "waiting" and e.decision and not e.decision.sent then return e.decision.to, "loot" end
+	if e.state == "rolled" and e.rolls and not e.rolls.open then
+		local list = Session.ranked(e)
+		if list[1] and list[1].kind and not ns.Rolls.tiedForFirst(list) then return list[1].key, "award" end
+	end
+	return nil
+end
+
+-- Tell the loot master (on their screen, with the raid warning sound) about items won
+-- but still on the corpse, after a minute and then every two minutes.
+local function remind()
+	if not Session.isLootMaster() then return end
+	local now = GetTime()
+	for _, e in ipairs(items) do
+		local who, why = wonButNotHandedOut(e)
+		if not who then
+			e.remindAt = nil
+		elseif not e.remindAt then
+			e.remindAt = now + REMIND_AFTER
+		elseif now >= e.remindAt then
+			e.remindAt = now + REMIND_EVERY
+			local text = why == "loot"
+				and ("%s won %s, but it's still on the corpse: loot it to hand it out!"):format(nameOf(who), e.link)
+				or ("%s won %s, but you haven't awarded it yet!"):format(nameOf(who), e.link)
+			ns.print("|cffff8800" .. text .. "|r")
+			if RaidNotice_AddMessage and RaidWarningFrame then
+				RaidNotice_AddMessage(RaidWarningFrame, text, (ChatTypeInfo and ChatTypeInfo.RAID_WARNING) or { r = 1, g = 0.5, b = 0 })
+			end
+			if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then PlaySound(SOUNDKIT.RAID_WARNING) end
+		end
+	end
+end
+Session.remind = remind
+
 local function begin(deKey, saved)
 	session = {
 		id = saved and saved.id or ns.randomId(10), ml = ns.myKey(), mlName = ns.myName(), de = deKey,
@@ -842,6 +889,8 @@ local function begin(deKey, saved)
 			end
 		end
 	end
+	if remindTicker then remindTicker:Cancel() end
+	remindTicker = ns.every(10, remind)
 	announce()
 end
 
@@ -882,6 +931,10 @@ function Session.start(deKey)
 	if deKey then ns.db.settings.lastDE = deKey end
 	begin(deKey)
 	ns.print("Loot session started. Loot a corpse: its items show up in the PlusOne loot window.")
+	if ns.inRaid() then
+		ns.print(ns.canRaidWarn() and "Roll calls go out as raid warnings." or
+			"|cffff8800Roll calls go to raid chat, not raid warnings: you're not raid lead or assist.|r")
+	end
 	if not deKey then ns.print("No disenchanter picked yet: pick one in the loot window.") end
 	-- Make sure we rank rolls on the newest +1s: compare with everyone in the raid.
 	ns.Sync.checkGroup()

@@ -65,18 +65,35 @@ function ns.quietChat()
 	return ns.Ledger.ready() and ns.Ledger.config().quiet == true
 end
 
+-- May we post raid warnings: raid lead or assist in a raid (or everyone is assist).
+function ns.canRaidWarn()
+	if not ns.inRaid() then return false end
+	if UnitIsGroupLeader and UnitIsGroupLeader("player") then return true end
+	if UnitIsGroupAssistant and UnitIsGroupAssistant("player") then return true end
+	if IsEveryoneAssistant and IsEveryoneAssistant() then return true end
+	return false
+end
+
+local raidWarningRefused   -- said once that the game refused one
+
 -- Raid warning when we may (leader or assistant in a raid), raid or party chat otherwise.
+-- If the game refuses the raid warning, it goes to raid chat instead.
 -- essential: still posted with quiet raid chat on (roll calls).
 function Rolls.say(msg, essential)
 	if not ns.inGroup() or ns.lockdown() then return end
 	if not essential and ns.quietChat() then return end
-	local dist = ns.inRaid() and "RAID" or "PARTY"
-	if ns.inRaid() and ((UnitIsGroupLeader and UnitIsGroupLeader("player"))
-		or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))) then
-		dist = "RAID_WARNING"
-	end
 	local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-	if fn then pcall(fn, msg, dist) end
+	if not fn then return end
+	local dist = ns.inRaid() and "RAID" or "PARTY"
+	if ns.canRaidWarn() then dist = "RAID_WARNING" end
+	local ok, err = pcall(fn, msg, dist)
+	if not ok and dist == "RAID_WARNING" then
+		pcall(fn, msg, "RAID")
+		if not raidWarningRefused then
+			raidWarningRefused = true
+			ns.print(("The game wouldn't post a raid warning (%s), so roll calls go to raid chat."):format(tostring(err)))
+		end
+	end
 end
 
 -- The words Gargul uses too, so everyone's roll buttons (PlusOne or Gargul) pick it up.

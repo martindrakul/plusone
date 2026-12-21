@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.8.0
+
+- **Won but still on the corpse? A reminder.** When someone won an item and it's still on the corpse (Award was clicked away from the corpse, or the roll ended with a clear winner and nobody clicked Award), the loot master gets a reminder after a minute, and every two minutes until it's handed out: "Rai won [item], but it's still on the corpse: loot it to hand it out!" It shows in the middle of the screen with the raid warning sound, only for the loot master
+- **Raid warnings:** starting a loot session now says whether roll calls go out as raid warnings or, if you're not raid lead or assist, to raid chat. If the game refuses a raid warning, the roll call goes to raid chat instead, and PlusOne says why
+
 ## 3.7.0
 
 - **No roll window for items you can't use:** armor you can't wear (like plate on a mage), weapons your class can't use, other classes' tier tokens, or a level or profession you don't have. PlusOne reads the red text in the item's tooltip, the same way the game shows it. In a loot session your PlusOne tells the loot master you pass, so they aren't left waiting on you. You can still /roll for it yourself. Turn it off under Settings → Skip items I can't use, or by right-clicking the roll window
