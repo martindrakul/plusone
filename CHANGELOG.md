@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.7.0
+
+- **No roll window for items you can't use:** armor you can't wear (like plate on a mage), weapons your class can't use, other classes' tier tokens, or a level or profession you don't have. PlusOne reads the red text in the item's tooltip, the same way the game shows it. In a loot session your PlusOne tells the loot master you pass, so they aren't left waiting on you. You can still /roll for it yourself. Turn it off under Settings → Skip items I can't use, or by right-clicking the roll window
+
 ## 3.6.1
 
 - **Max level filter in Standings**, and it's the default outside a group (instead of the whole guild). In a group it still shows your group first. Max level is the highest level in the guild

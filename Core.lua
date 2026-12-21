@@ -254,6 +254,7 @@ local SETTINGS_DEFAULTS = {
 	announce = true,         -- post +1 changes in raid chat
 	rollWindow = "officers", -- "officers", "everyone" or "never"
 	rollButtons = "auto",    -- MS/OS/Pass popup: "auto" (not with Gargul or LootReserve), "always", "never"
+	skipUnusable = true,     -- no roll window for items we can't use (passes for us in a loot session)
 	rollSeconds = 30,        -- loot sessions: how long a roll runs
 	debug = false,
 }

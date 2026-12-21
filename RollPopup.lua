@@ -150,6 +150,44 @@ local function heard(msg, sender, trusted)
 	if link then RollPopup.offer(link, seconds, ns.displayName(sender) or sender) end
 end
 
+---------------------------------------------------------------------- items we can't use
+
+local function isRed(c)
+	if not c then return false end
+	local r, g, b = c.r, c.g, c.b
+	if r == nil and c.GetRGB then r, g, b = c:GetRGB() end
+	return type(r) == "number" and r > 0.9 and g < 0.3 and b < 0.3
+end
+
+-- Can we use this item? The game writes what stops us in red in its tooltip: an armor
+-- type we can't wear (Plate), a weapon we can't use, another class's tier token
+-- ("Classes: ..."), a level or profession we don't have. Returns false for those,
+-- true when it's fine, nil when the game hasn't loaded the item yet.
+function RollPopup.usable(link)
+	if not link or not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return true end
+	local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+	if not ok or not data or not data.lines or #data.lines < 2 then return nil end
+	for _, line in ipairs(data.lines) do
+		local left = type(line.leftText) == "string" and ns.readable(line.leftText) and line.leftText ~= ""
+		local right = type(line.rightText) == "string" and ns.readable(line.rightText) and line.rightText ~= ""
+		if (left and isRed(line.leftColor)) or (right and isRed(line.rightColor)) then return false end
+	end
+	return true
+end
+
+function RollPopup.skipsUnusable()
+	return ns.db and ns.db.settings.skipUnusable ~= false
+end
+
+-- No roll window for an item we can't use. In a loot session, tell the loot master
+-- we pass, so they aren't left waiting on us.
+local function skipUnusable(link, seconds)
+	answered[link] = GetTime() + (seconds or NO_TIMER_SECONDS)
+	if ns.Session.active() and not ns.Session.isLootMaster() then
+		ns.Session.sendPass(ns.Rolls.itemIDFromLink(link))
+	end
+end
+
 ---------------------------------------------------------------------- the frame
 
 local function quality(itemID, link)
@@ -185,6 +223,11 @@ local function showModeMenu(owner)
 				ns.print("Roll buttons: " .. RollPopup.modeText(v) .. ".")
 			end, m[1])
 		end
+		root:CreateDivider()
+		root:CreateCheckbox("Skip items I can't use", function() return RollPopup.skipsUnusable() end, function()
+			ns.db.settings.skipUnusable = not RollPopup.skipsUnusable()
+			ns.fire("PLUSONE_SETTINGS")
+		end)
 	end)
 end
 
@@ -435,6 +478,10 @@ function RollPopup.offer(link, seconds, fromName)
 		end
 		return true
 	end
+	if RollPopup.skipsUnusable() and RollPopup.usable(link) == false then
+		skipUnusable(link, seconds)
+		return false
+	end
 	RollPopup.open(link, seconds, nil, { fromName = fromName })
 	return true
 end
@@ -526,4 +573,14 @@ end)
 ns.on("PLUSONE_LEDGER_CHANGED", function() RollPopup.refresh() end)
 ns.on("PLUSONE_RAID_MODE", function() RollPopup.refresh() end)
 ns.on("PLUSONE_WISHLIST", function() RollPopup.refresh() end)
-ns.on("GET_ITEM_INFO_RECEIVED", function() RollPopup.refresh() end)
+ns.on("GET_ITEM_INFO_RECEIVED", function(itemID)
+	-- The item has loaded: now we can tell whether we can use it.
+	local c = current
+	if c and not c.preview and not c.reroll and c.itemID == itemID and RollPopup.skipsUnusable()
+		and RollPopup.usable(c.link) == false then
+		skipUnusable(c.link, c.expires - GetTime())
+		RollPopup.close()
+		return
+	end
+	RollPopup.refresh()
+end)

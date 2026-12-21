@@ -1641,12 +1641,17 @@ local function buildSettings(page)
 	-- Hooked, not set: the dropdown template has its own hover handlers.
 	page.rollButtons:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Roll buttons")
-		GameTooltip:AddLine("When the loot master opens rolls on an item, a small frame like Blizzard's loot roll offers MS, OS and Pass. MS and OS roll the guild's ranges for you. Gargul and LootReserve show their own roll windows, so by default you don't get both. Everyone can change this with /po buttons.", 1, 1, 1, true)
+		GameTooltip:AddLine("Roll window")
+		GameTooltip:AddLine("When the loot master opens rolls on an item, a window offers Main spec, Off spec and Pass, each rolling the guild's range for you. Gargul and LootReserve show their own roll windows, so by default you don't get both (except in a PlusOne loot session). Everyone can change this with /po buttons.", 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	page.rollButtons:HookScript("OnLeave", function() GameTooltip:Hide() end)
-	y = y - 44
+	y = y - 32
+	page.skipUnusable = checkbox(right, "Skip items I can't use",
+		function() return s().skipUnusable ~= false end, function(v) s().skipUnusable = v end)
+	place(page.skipUnusable, "Skip items I can't use",
+		"No roll window for items your character can't use: armor you can't wear (like plate), weapons your class can't use, other classes' tier tokens, or a level or profession you don't have. In a loot session PlusOne tells the loot master you pass. You can still /roll for it yourself.")
+	y = y - 4
 
 	h = heading(right, "Status")
 	h:SetPoint("TOPLEFT", 0, y)
@@ -1705,6 +1710,7 @@ local function refreshSettings(page)
 	page.gargulPlusOnes:sync()
 	page.gargulPlusOnes:SetEnabled(bridge)
 	page.announce:sync()
+	page.skipUnusable:sync()
 	page.rollWindow:GenerateMenu()
 	page.rollButtons:GenerateMenu()
 

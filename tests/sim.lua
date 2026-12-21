@@ -594,6 +594,28 @@ local function newClient(first, last, opts)
 			if left then lines[2] = { leftText = env.BIND_TRADE_TIME_REMAINING:format(left) } end
 			return { lines = lines }
 		end,
+		-- An item's tooltip: c.cantUse[itemID] adds a red line ("plate" as the armor type on
+		-- the right, else the text); c.uncached[itemID] means not loaded yet.
+		GetHyperlink = function(link)
+			local id = tonumber(tostring(link):match("item:(%d+)"))
+			if not id or (c.uncached and c.uncached[id]) then
+				return { lines = { { leftText = "Retrieving item information", leftColor = { r = 1, g = 0.1, b = 0.1 } } } }
+			end
+			local white, red = { r = 1, g = 1, b = 1 }, { r = 1, g = 0.125, b = 0.125 }
+			local lines = {
+				{ leftText = "Item " .. id, leftColor = { r = 0.64, g = 0.21, b = 0.93 } },
+				{ leftText = "Binds when picked up", leftColor = white },
+			}
+			local why = c.cantUse and c.cantUse[id]
+			if why == "plate" then
+				lines[#lines + 1] = { leftText = "Chest", leftColor = white, rightText = "Plate", rightColor = red }
+			elseif why then
+				lines[#lines + 1] = { leftText = why, leftColor = red }
+			else
+				lines[#lines + 1] = { leftText = "Chest", leftColor = white, rightText = "Cloth", rightColor = white }
+			end
+			return { lines = lines }
+		end,
 	}
 	env.TradeFrame = newObject(c, "Frame")
 	env.TradeFrame._shown = false
@@ -2429,6 +2451,68 @@ do
 	advance(1)
 	check(lastRaid("Boa Woa MS -1") and lastRaid("Now MS") and not lastRaid("PlusOne"),
 		"otherwise +1 changes are posted, without a PlusOne label")
+	ofi.closeLoot()
+
+	-- Items a raider can't use: no roll window, and their PlusOne passes for them.
+	boa.cantUse = { [31080] = "plate" }
+	so.cantUse = { [31080] = "Classes: Warrior, Paladin" }
+	mem.uncached = { [31080] = true }
+	local plateCorpse = corpse({ { 31080, "Breastplate of Others" } })
+	ofi.openLoot(plateCorpse)
+	local plate = entryOf(31080)
+	for _, c in ipairs(raiders) do c.ns.RollPopup.close() end
+	chat0 = #ofi.raidChat
+	ofi.ns.Session.roll(plate)
+	for _, c in ipairs(raiders) do c.fire("CHAT_MSG_RAID_WARNING", ofi.raidChat[chat0 + 1], "Ofi Cer") end
+	advance(1)
+	check(not boa.env.PlusOneRollPopup:IsShown(), "no roll window for armor you can't wear")
+	check(not so.env.PlusOneRollPopup:IsShown(), "nor for another class's tier token")
+	check(rai.env.PlusOneRollPopup:IsShown(), "those who can use it get it")
+	check(mem.env.PlusOneRollPopup:IsShown(), "an item the game hasn't loaded yet shows for now")
+	check(P.answers:GetText():find("Passed 2", 1, true) ~= nil, "their PlusOne tells the loot master they pass")
+	mem.cantUse, mem.uncached = { [31080] = "plate" }, nil
+	mem.fire("GET_ITEM_INFO_RECEIVED", 31080, true)
+	advance(1)
+	check(not mem.env.PlusOneRollPopup:IsShown(), "once it has loaded and they can't use it, it closes")
+	check(P.answers:GetText():find("Passed 3", 1, true) ~= nil, "(and passes)")
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 70 (1-100)")
+	eq(ofi.ns.Session.ranked(plate)[1].key, "boa woa", "they can still /roll for it themselves")
+	ofi.ns.Session.stopRoll(plate)
+	local greaves = "|cffa335ee|Hitem:31081::::::::|h[Greaves of Others]|h|r"
+	boa.cantUse[31081] = "plate"
+	boa.ns.db.settings.skipUnusable = false
+	boa.ns.RollPopup.offer(greaves, 30)
+	check(boa.env.PlusOneRollPopup:IsShown(), "with Skip items I can't use turned off, it shows anyway")
+	boa.ns.RollPopup.close()
+	boa.ns.db.settings.skipUnusable = true
+	boa.cantUse, so.cantUse, mem.cantUse = nil, nil, nil
+	ofi.closeLoot()
+
+	-- Rolled and awarded away from the corpse: handed out once the corpse is opened again.
+	local farCorpse = corpse({ { 31090, "Axe of Distance" } })
+	ofi.openLoot(farCorpse)
+	local axe = entryOf(31090)
+	ofi.closeLoot()
+	ofi.ns.Session.roll(axe)
+	ofi.fire("CHAT_MSG_SYSTEM", "Rai Der rolls 66 (1-100)")
+	ofi.ns.Session.stopRoll(axe)
+	local axeChat = #ofi.raidChat
+	local raiAxe = counts(ofi, "Rai Der")
+	ofi.ns.LootWindow.select(axe)
+	tickPlus(P.plusMS)
+	LW.award:Click()
+	advance(1)
+	eq(axe.state, "waiting", "awarded away from the corpse, it waits for the corpse to be opened")
+	check(not has(rai, 31090), "(not handed out yet)")
+	LW.award:Click()
+	advance(1)
+	ofi.openLoot(farCorpse)
+	advance(2)
+	check(has(rai, 31090) and axe.state == "given", "opening the corpse again hands it out")
+	eq(counts(ofi, "Rai Der"), raiAxe + 1, "with one +1, even after clicking Award twice")
+	local wonLines = 0
+	for i = axeChat + 1, #ofi.raidChat do if ofi.raidChat[i]:find(" won ", 1, true) then wonLines = wonLines + 1 end end
+	eq(wonLines, 1, "and one award line in chat")
 	ofi.closeLoot()
 	ofi.openLoot(trash)
 
