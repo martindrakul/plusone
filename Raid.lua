@@ -103,10 +103,15 @@ end
 local function setupPopup()
 	if type(StaticPopupDialogs) ~= "table" or StaticPopupDialogs.PLUSONE_RAID_MODE then return end
 	StaticPopupDialogs.PLUSONE_RAID_MODE = {
-		text = "You're the master looter.\n\nDoes this raid count +1s?\n\n|cffaaaaaaItems are logged either way.|r",
+		text = "You're the master looter.\n\nDoes this raid count +1s?\n\n|cffaaaaaaItems are logged either way. Counting +1s also starts your loot session.|r",
 		button1 = "Count +1s",
 		button2 = "No +1s",
-		OnAccept = function() Raid.choose(true) end,
+		OnAccept = function()
+			Raid.choose(true)
+			-- Counting +1s means loot goes through PlusOne: start the session too.
+			local Session = ns.Session
+			if Session and not Session.active() and Raid.isMasterLooter() then Session.start() end
+		end,
 		OnCancel = function(_, _, reason)
 			if reason == "clicked" then Raid.choose(false) end
 		end,

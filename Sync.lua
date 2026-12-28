@@ -570,19 +570,25 @@ function Actions.addItem(name, itemID, kind, plusOne, received, note)
 end
 
 -- Make an item entry count as a +1, or not. The old entry is undone and a new one
--- takes its place, so the change shows in History.
-function Actions.setPlusOne(id, plusOne)
+-- takes its place, so the change shows in History. kind: also switch it to MS ("M")
+-- or OS ("O"). loud: announce it in raid chat like any other +1.
+function Actions.setPlusOne(id, plusOne, kind, loud)
 	if not ns.iAmEditor() then ns.print("Only officers can change +1s.") return nil end
 	local e = Ledger.get(id)
 	if not e or e.ty ~= "A" or not e.i or not Ledger.isLive(id) then return nil end
-	if (e.d > 0) == (plusOne and true or false) then return e end
+	kind = kind or e.k
+	if (e.d > 0) == (plusOne and true or false) and e.k == kind then return e end
 	if not Guild.has(ns.key(e.p)) then
 		ns.print(("%s isn't in the guild any more, so this can't be changed. You can still undo it."):format(e.p))
 		return nil
 	end
-	if not Actions.undo(id, plusOne and "counted as a +1" or "no +1 for this item") then return nil end
-	return Actions.adjust(e.p, e.k, plusOne and 1 or 0, {
-		itemID = e.i, gargul = e.g, received = Ledger.received(e), note = e.n, silent = true,
+	local why = plusOne and ("counted as " .. (kind == "O" and "an OS" or "an MS") .. " +1") or "no +1 for this item"
+	-- Keep when the item was received, unless that was just now (then it's announced).
+	local received = Ledger.received(e)
+	if loud and received and ns.now() - received < 3600 then received = nil end
+	if not Actions.undo(id, why) then return nil end
+	return Actions.adjust(e.p, kind, plusOne and 1 or 0, {
+		itemID = e.i, gargul = e.g, received = received, note = e.n, silent = not loud,
 	})
 end
 

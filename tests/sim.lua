@@ -1139,6 +1139,7 @@ ofi.env.StaticPopupDialogs.PLUSONE_RAID_MODE.OnCancel(ofi.popup, nil, "clicked")
 advance(3)
 check(not ofi.ns.Raid.counting(), "master looter chose no +1s")
 check(not boa.ns.Raid.counting() and not mem.ns.Raid.counting(), "the rest of the raid knows")
+check(not ofi.ns.Session.active(), "answering no +1s doesn't start a loot session")
 check(ofi.raidChat[#ofi.raidChat]:find("doesn't count", 1, true) ~= nil, "said in raid chat")
 local soMS = counts(boa, "So Cial")
 ofi.gargul("GL.ITEM_AWARDED", { checksum = "FREE0000000000000000", itemID = 7, awardedTo = "So Cial", awardedBy = "Ofi Cer" })
@@ -1198,9 +1199,92 @@ ofi.popup = nil
 setMasterLooter("raid3", "ofi cer")
 advance(2)
 eq(ofi.popup and ofi.popup.which, "PLUSONE_RAID_MODE", "asked again in the next raid")
+check(ofi.env.StaticPopupDialogs.PLUSONE_RAID_MODE.text:find("starts your loot session", 1, true) ~= nil,
+	"the question says counting +1s starts the loot session")
 ofi.env.StaticPopupDialogs.PLUSONE_RAID_MODE.OnAccept(ofi.popup)
 advance(3)
 check(boa.ns.Raid.known() and boa.ns.Raid.counting(), "answering yes is shared too")
+check(ofi.ns.Session.active() and ofi.ns.Session.isLootMaster(), "counting +1s starts the master looter's loot session")
+check(boa.ns.Session.active(), "and the raid sees it")
+ofi.printed = {}
+ofi.env.StaticPopupDialogs.PLUSONE_RAID_MODE.OnAccept(ofi.popup)
+advance(1)
+check(not printedContains(ofi, "already running"), "saying yes again doesn't try to start a second one")
+ofi.ns.Session.stop()
+advance(2)
+setMasterLooter("raid3", "boa woa")
+advance(2)
+ofi.env.StaticPopupDialogs.PLUSONE_RAID_MODE.OnAccept(ofi.popup)
+advance(2)
+check(not ofi.ns.Session.active(), "no session when you're not the master looter any more")
+setMasterLooter("raid3", "ofi cer")
+advance(2)
+
+print("-- a +1 for an item Gargul logged without one")
+do
+	ofi.env.Gargul.RollOff.CurrentRollOff = { itemLink = "|cnIQ4:|Hitem:19030::::|h[Wild Thing]|h|r" }
+	ofi.gargul("GL.ROLLOFF_STARTED")
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 41 (1-99)")
+	local _, boaOS = counts(ofi, "Boa Woa")
+	ofi.gargul("GL.ITEM_AWARDED", { checksum = "NOTICKED000000000000", itemID = 19030, awardedTo = "Boa Woa", awardedBy = "Ofi Cer", OS = true })
+	advance(3)
+	local logged = ofi.ns.Ledger.recentAward("boa woa", 19030, 600)
+	check(logged and logged.d == 0, "Gargul's award with its +1 box unticked is logged without a +1")
+	eq(select(2, counts(ofi, "Boa Woa")), boaOS, "(no +1 yet)")
+	ofi.ns.RollWindow.show()
+	ofi.ns.RollWindow.refresh()
+	ofi.printed = {}
+	ofi.env.PlusOneRollFrame.giveOS:Click()
+	advance(3)
+	check(not printedContains(ofi, "already got"), "Give OS +1 isn't refused")
+	eq(select(2, counts(boa, "Boa Woa")), boaOS + 1, "it gives the OS +1, and the raid has it")
+	local live = 0
+	for _, e in ipairs(boa.ns.Ledger.loot("boa woa")) do
+		if e.i == 19030 then live = live + 1 end
+	end
+	eq(live, 1, "the item is logged once, not twice")
+	local now = ofi.ns.Ledger.recentAward("boa woa", 19030, 600)
+	check(now and now.d == 1 and now.k == "O" and now.g == logged.g, "the entry still belongs to the Gargul award")
+	check(ofi.raidChat[#ofi.raidChat]:find("OS +1", 1, true) ~= nil, "and it's announced like any +1")
+	ofi.env.PlusOneRollFrame.giveOS:Click()
+	advance(3)
+	eq(select(2, counts(boa, "Boa Woa")), boaOS + 1, "a second click doesn't add another")
+	check(printedContains(ofi, "already got a +1 for this item"), "and says why")
+
+	-- The same, picking MS for an item Gargul had down as OS.
+	ofi.env.Gargul.RollOff.CurrentRollOff = { itemLink = "|cnIQ4:|Hitem:19031::::|h[Other Thing]|h|r" }
+	ofi.gargul("GL.ROLLOFF_STARTED")
+	ofi.fire("CHAT_MSG_SYSTEM", "Boa Woa rolls 77 (1-100)")
+	local boaMS = counts(ofi, "Boa Woa")
+	ofi.gargul("GL.ITEM_AWARDED", { checksum = "NOTICKED000000000001", itemID = 19031, awardedTo = "Boa Woa", awardedBy = "Ofi Cer", OS = true })
+	advance(3)
+	ofi.ns.RollWindow.refresh()
+	ofi.env.PlusOneRollFrame.giveMS:Click()
+	advance(3)
+	eq(counts(boa, "Boa Woa"), boaMS + 1, "Give MS +1 makes it an MS +1")
+	eq(select(2, counts(boa, "Boa Woa")), boaOS + 1, "and the OS count is left alone")
+	ofi.ns.RollWindow.hide()
+
+	-- Or afterwards, from the loot log: right-click the item.
+	ofi.gargul("GL.ITEM_AWARDED", { checksum = "NOTICKED000000000002", itemID = 19032, awardedTo = "Boa Woa", awardedBy = "Ofi Cer" })
+	advance(3)
+	local plain = ofi.ns.Ledger.recentAward("boa woa", 19032, 600)
+	ofi.menu = nil
+	ofi.ns.UI.lootMenu(ofi.env.UIParent, plain)
+	check(ofi.menu and ofi.menu:find("Count as an MS +1") and ofi.menu:find("Count as an OS +1"),
+		"the loot log offers an MS or an OS +1 for an item logged without one")
+	ofi.menu:pick("Count as an OS +1")
+	advance(3)
+	eq(select(2, counts(boa, "Boa Woa")), boaOS + 2, "picking OS gives an OS +1, even though Gargul had it down as MS")
+	local now = ofi.ns.Ledger.recentAward("boa woa", 19032, 600)
+	ofi.menu = nil
+	ofi.ns.UI.lootMenu(ofi.env.UIParent, now)
+	check(ofi.menu and ofi.menu:find("Make it an MS +1") and ofi.menu:find("Don't count as a +1"), "a +1 can be switched to the other kind")
+	ofi.menu:pick("Make it an MS +1")
+	advance(3)
+	eq(counts(boa, "Boa Woa"), boaMS + 2, "switched to MS")
+	eq(select(2, counts(boa, "Boa Woa")), boaOS + 1, "and the OS +1 is taken back")
+end
 
 print("-- Gargul's +1 column")
 do

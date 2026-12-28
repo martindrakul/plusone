@@ -102,8 +102,15 @@ local function give(kind)
 	local list = Rolls.ranked()
 	local r = selected(list)
 	if not s or not r then return end
-	if s.itemID and Ledger.recentAward(r.key, s.itemID, 600) then
-		ns.print(("%s already got this item in the last 10 minutes."):format(r.name))
+	local logged = s.itemID and Ledger.recentAward(r.key, s.itemID, 600)
+	if logged and logged.d > 0 then
+		ns.print(("%s already got a +1 for this item."):format(r.name))
+		return
+	end
+	if logged then
+		-- Already logged without a +1 (Gargul's award with its +1 box unticked, say):
+		-- that entry becomes the +1, so the item isn't logged twice.
+		ns.Actions.setPlusOne(logged.id, true, kind, true)
 		return
 	end
 	local e = ns.Actions.adjust(r.name, kind, 1, { itemID = s.itemID })

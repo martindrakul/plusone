@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.9.0
+
+- **Counting +1s starts the loot session.** When you take master loot and PlusOne asks whether this raid counts +1s, **Count +1s** now also starts your loot session. **No +1s** doesn't, so you can still use Gargul for a farm run
+- **Give MS +1 / Give OS +1 after a Gargul award works.** An item awarded in Gargul without its +1 box ticked is logged without a +1. Clicking **Give OS +1** (or MS) in the roll window afterwards said the winner "already got this item" and gave nothing. Now that entry becomes the +1, of the kind you clicked, and it's announced like any other. The item is still logged once, and still tied to the Gargul award. Clicking again says they already got a +1 for this item
+- **Loot log: pick MS or OS.** Right-clicking an item logged without a +1 now offers **Count as an MS +1** and **Count as an OS +1**, instead of one "Count as a +1" that kept whatever Gargul had it down as. A +1 can also be switched to the other kind with **Make it an OS (or MS) +1**
+
 ## 3.8.0
 
 - **Won but still on the corpse? A reminder.** When someone won an item and it's still on the corpse (Award was clicked away from the corpse, or the roll ended with a clear winner and nobody clicked Award), the loot master gets a reminder after a minute, and every two minutes until it's handed out: "Rai won [item], but it's still on the corpse: loot it to hand it out!" It shows in the middle of the screen with the raid warning sound, only for the loot master

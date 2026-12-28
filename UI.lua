@@ -697,9 +697,13 @@ local function lootMenu(owner, e)
 	if ns.iAmEditor() then
 		entries[#entries + 1] = { divider = true }
 		if e.d > 0 then
+			local other = e.k == "O" and "M" or "O"
+			entries[#entries + 1] = { text = ("Make it an %s +1"):format(other == "O" and "OS" or "MS"),
+				fn = function() ns.Actions.setPlusOne(e.id, true, other) end }
 			entries[#entries + 1] = { text = "Don't count as a +1", fn = function() ns.Actions.setPlusOne(e.id, false) end }
 		else
-			entries[#entries + 1] = { text = "Count as a +1", fn = function() ns.Actions.setPlusOne(e.id, true) end }
+			entries[#entries + 1] = { text = "Count as an MS +1", fn = function() ns.Actions.setPlusOne(e.id, true, "M") end }
+			entries[#entries + 1] = { text = "Count as an OS +1", fn = function() ns.Actions.setPlusOne(e.id, true, "O") end }
 		end
 		entries[#entries + 1] = { text = "Remove from the log...", fn = function()
 			setupPopups()
@@ -709,6 +713,8 @@ local function lootMenu(owner, e)
 	end
 	UI.menu(owner, entries)
 end
+
+UI.lootMenu = lootMenu   -- for the tests
 
 local function buildLoot(page)
 	page.search = searchBox(page, 130, function(text)
