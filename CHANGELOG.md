@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.1
+
+- **Guild median from raiders and trials.** **Bring up to the guild median...** now takes the median from everyone whose rank counts as a raider or a trial (the Rank priority setting), with or without +1s. Alts don't count, and neither does level. Before, it was everyone at max level who had any +1s
+- **Rank priority's starting point:** without a rank called Trial, the rank just below Raider (often Member) now starts as Trial instead of Alt
+
 ## 3.10.0
 
 - **Rank priority on rolls.** Officers can make raiders go first, then trials, then alts (Settings → **Rank priority on rolls**, off to start with). Each guild rank is set as a raider, a trial or an alt, guild master and officers included. Turning it on starts the rank called Raider and every rank above it as raiders, a rank with "trial" in its name as trials, and the rest as alts. Main spec still comes before off spec, so an alt's MS roll beats a raider's OS roll; within the same group it's fewer +1s, then the higher roll. Roll lists, **Post to raid** and the "who's first" line show "(Trial)" or "(Alt)" next to the name, and the roll buttons' place in line counts rank too. Only in raids that count +1s. The setting syncs with the other guild settings; older versions ignore it

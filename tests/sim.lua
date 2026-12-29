@@ -3144,7 +3144,8 @@ print("-- a new member starts at the guild's median +1s")
 do
 	ofi.ns.Actions.reset("*", "median test")
 	advance(3)
-	-- At max level with +1s: Boa 1/0, Rai 3/2, Mem 4/1, So 2/0. Trus has more, but is level 30.
+	-- Raider ranks and up: Boa 1/0 (GM), Ofi 0/0 (Officer), Rai 3/2. The trial rank (Member, just
+	-- below Raider): Mem 4/1, Trus 10/9 (level 30 doesn't matter). So 2/0 is a Social: an alt rank.
 	for _, x in ipairs({ { "Boa Woa", 1, 0 }, { "Rai Der", 3, 2 }, { "Mem Ber", 4, 1 }, { "So Cial", 2, 0 }, { "Trus Ted", 10, 9 } }) do
 		ofi.ns.Actions.adjust(x[1], "M", x[2], { silent = true })
 		if x[3] > 0 then ofi.ns.Actions.adjust(x[1], "O", x[3], { silent = true }) end
@@ -3156,9 +3157,18 @@ do
 	ofi.ns.Actions.adjust("Fresh Face", "M", 1, { silent = true })   -- won something as a trial
 	advance(3)
 	local medMS, medOS, n = ofi.ns.UI.guildMedian("fresh face")
-	eq(n, 4, "the median is taken from the members at max level who have +1s (not the newcomer, not a level 30)")
-	eq(medMS, 3, "MS: 1, 2, 3, 4 -> 2.5, rounded up to 3")
-	eq(medOS, 1, "OS: 0, 0, 1, 2 -> 0.5, rounded up to 1")
+	eq(n, 5, "the median is taken from raiders and trials, with or without +1s (not alts, not the newcomer)")
+	eq(medMS, 3, "MS: 0, 1, 3, 4, 10 -> 3")
+	eq(medOS, 1, "OS: 0, 0, 1, 2, 9 -> 1")
+	ofi.ns.Actions.adjust("Ofi Cer", "O", 1, { silent = true })
+	advance(3)
+	eq(select(2, ofi.ns.UI.guildMedian("fresh face")), 1, "OS: 0, 1, 1, 2, 9 -> 1")
+	ofi.ns.Actions.adjust("Ofi Cer", "O", -1, { silent = true })
+	ofi.ns.Actions.adjust("Ofi Cer", "M", 2, { silent = true })
+	advance(3)
+	eq(select(1, ofi.ns.UI.guildMedian("boa woa")), 4, "an even number: MS 2, 3, 4, 10 -> 3.5, rounded up to 4")
+	ofi.ns.Actions.adjust("Ofi Cer", "M", -2, { silent = true })
+	advance(3)
 	ofi.popup = nil
 	ofi.ns.UI.playerMenu(ofi.env.UIParent, "fresh face")
 	check(ofi.menu and ofi.menu:find("Bring up to the guild median...") ~= nil, "officers get it in the Standings right-click menu")
@@ -3166,7 +3176,7 @@ do
 	local p = ofi.popup
 	check(p and p.which == "PLUSONE_MEDIAN", "it asks first")
 	local text = p and p.text or ""
-	check(text:find("MS +3, OS +1", 1, true) and text:find("4 members", 1, true), "showing the guild median and where it's from")
+	check(text:find("MS +3, OS +1", 1, true) and text:find("5 raiders and trials", 1, true), "showing the guild median and where it's from")
 	check(text:find("Fresh Face has MS +1, OS +0", 1, true) and text:find("Give Fresh Face MS +2 and OS +1?", 1, true),
 		"what they have, and what they'd get to reach it")
 	local said = #ofi.raidChat
@@ -3192,8 +3202,6 @@ do
 	check(mem.popup == nil and printedContains(mem, "Only officers can change +1s."), "only officers can")
 	ofi.ns.Actions.reset("*", "median test, again")
 	advance(3)
-	ofi.ns.UI.offerMedian("fresh face")
-	check(printedContains(ofi, "no median to start from"), "right after a reset there's no median yet")
 	roster["trus ted"].level = nil
 end
 
@@ -3206,13 +3214,16 @@ do
 	ofi.menu:pick("Turn on")
 	local m = draft.rankPrio
 	check(m and m[0] == 1 and m[1] == 1 and m[2] == 1, "turning it on: Raider and every rank above it (GM, officers) start as raiders")
-	check(m and m[3] == 3 and m[4] == 3, "and the ranks below as alts")
+	check(m and m[3] == 2, "the rank just below Raider (Member here) as trials, when no rank is called Trial")
+	check(m and m[4] == 3, "and the ranks below that as alts")
 	ofi.menu = nil
 	ofi.ns.UI.rankPrioMenu(ofi.env.UIParent, draft)
-	check(ofi.menu:find("Guild Master: Raider") and ofi.menu:find("Officer: Raider") and ofi.menu:find("Member: Alt"),
-		"each rank is listed with what it counts as")
-	ofi.menu:find("Member: Alt"):pick("Trial")
+	check(ofi.menu:find("Guild Master: Raider") and ofi.menu:find("Officer: Raider") and ofi.menu:find("Member: Trial")
+		and ofi.menu:find("Social: Alt"), "each rank is listed with what it counts as")
 	ofi.menu:find("Officer: Raider"):pick("Alt")
+	ofi.menu = nil
+	ofi.ns.UI.rankPrioMenu(ofi.env.UIParent, draft)
+	check(ofi.menu:find("Officer: Alt") ~= nil, "the menu shows the change")
 	check(draft.rankPrio[3] == 2 and draft.rankPrio[1] == 3, "any rank can be set as a raider, trial or alt, officers too")
 	local cfg = ofi.ns.Ledger.config()
 	local new = {}
@@ -3222,6 +3233,8 @@ do
 	advance(5)
 	local bm = boa.ns.Ledger.config().rankPrio
 	check(bm and bm[0] == 1 and bm[1] == 3 and bm[2] == 1 and bm[3] == 2 and bm[4] == 3, "and the rest of the guild has it")
+	local _, _, nPrio = ofi.ns.UI.guildMedian("fresh face")
+	eq(nPrio, 4, "the guild median follows the setting: the officer set as an alt is left out (Boa, Rai, Mem, Trus)")
 	local enc = ofi.ns.Ledger.encodeConfig(new)
 	check(enc:find(";rp=13123", 1, true) ~= nil, "stored as one digit per rank")
 	local off = {}
