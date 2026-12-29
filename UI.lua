@@ -400,17 +400,19 @@ function UI.adjustWithNote(name, kind, delta)
 	if dialog then dialog.data = { name = name, kind = kind, delta = delta } end
 end
 
--- The guild's median +1s: the middle of everyone whose rank counts as a raider or a
--- trial (the rank priority setting, or what it would start as), with or without +1s,
--- leaving out `except`. Alts don't count. A fair place to start someone new. Halves
--- round up, so a newcomer never starts ahead of the middle. Returns ms, os, and how
--- many members it's taken from.
+-- The guild's median +1s: the middle of everyone at max level whose rank counts as a
+-- raider or a trial (the rank priority setting, or what it would start as), with or
+-- without +1s (an unlucky raider on 0 counts), leaving out `except`. Alts don't count.
+-- A fair place to start someone new. Halves round up, so a newcomer never starts
+-- ahead of the middle. Returns ms, os, and how many members it's taken from.
 function UI.guildMedian(except)
 	local map = Ledger.config().rankPrio or UI.defaultRankPrio()
+	local top = Guild.maxLevel()
 	local ms, os = {}, {}
 	for key, m in pairs(Guild.members) do
 		local tier = m.rankIndex and (map[m.rankIndex] or 3)
-		if key ~= except and tier and tier <= 2 then
+		local maxed = not top or not m.level or m.level >= top
+		if key ~= except and tier and tier <= 2 and maxed then
 			local a, b = Ledger.counts(key)
 			ms[#ms + 1], os[#os + 1] = a, b
 		end
@@ -433,12 +435,12 @@ function UI.offerMedian(key)
 	if not name then return end
 	local medMS, medOS, n = UI.guildMedian(key)
 	if n == 0 then
-		ns.print("No raiders or trials found to take a median from. Check Settings → Rank priority on rolls.")
+		ns.print("No raiders or trials at max level found to take a median from. Check Settings → Rank priority on rolls.")
 		return
 	end
 	local ms, os = Ledger.counts(key)
 	local addMS, addOS = math.max(0, medMS - ms), math.max(0, medOS - os)
-	local from = ("Guild median: MS +%d, OS +%d\n|cffaaaaaa(the middle of the %d raiders and trials)|r"):format(medMS, medOS, n)
+	local from = ("Guild median: MS +%d, OS +%d\n|cffaaaaaa(the middle of the %d raiders and trials at max level)|r"):format(medMS, medOS, n)
 	if addMS == 0 and addOS == 0 then
 		ns.print(("%s already has the guild median or more (MS +%d, OS +%d; they have MS +%d, OS +%d)."):format(name, medMS, medOS, ms, os))
 		return

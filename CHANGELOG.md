@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.2
+
+- **Guild median: max level only.** **Bring up to the guild median...** counts raiders and trials at max level (with or without +1s), so characters still levelling don't pull the median down. The popup says "the middle of the N raiders and trials at max level"
+
 ## 3.10.1
 
 - **Guild median from raiders and trials.** **Bring up to the guild median...** now takes the median from everyone whose rank counts as a raider or a trial (the Rank priority setting), with or without +1s. Alts don't count, and neither does level. Before, it was everyone at max level who had any +1s

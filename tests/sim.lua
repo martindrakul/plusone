@@ -3145,7 +3145,7 @@ do
 	ofi.ns.Actions.reset("*", "median test")
 	advance(3)
 	-- Raider ranks and up: Boa 1/0 (GM), Ofi 0/0 (Officer), Rai 3/2. The trial rank (Member, just
-	-- below Raider): Mem 4/1, Trus 10/9 (level 30 doesn't matter). So 2/0 is a Social: an alt rank.
+	-- below Raider): Mem 4/1, and Trus 10/9, who is only level 30. So 2/0 is a Social: an alt rank.
 	for _, x in ipairs({ { "Boa Woa", 1, 0 }, { "Rai Der", 3, 2 }, { "Mem Ber", 4, 1 }, { "So Cial", 2, 0 }, { "Trus Ted", 10, 9 } }) do
 		ofi.ns.Actions.adjust(x[1], "M", x[2], { silent = true })
 		if x[3] > 0 then ofi.ns.Actions.adjust(x[1], "O", x[3], { silent = true }) end
@@ -3157,18 +3157,9 @@ do
 	ofi.ns.Actions.adjust("Fresh Face", "M", 1, { silent = true })   -- won something as a trial
 	advance(3)
 	local medMS, medOS, n = ofi.ns.UI.guildMedian("fresh face")
-	eq(n, 5, "the median is taken from raiders and trials, with or without +1s (not alts, not the newcomer)")
-	eq(medMS, 3, "MS: 0, 1, 3, 4, 10 -> 3")
-	eq(medOS, 1, "OS: 0, 0, 1, 2, 9 -> 1")
-	ofi.ns.Actions.adjust("Ofi Cer", "O", 1, { silent = true })
-	advance(3)
-	eq(select(2, ofi.ns.UI.guildMedian("fresh face")), 1, "OS: 0, 1, 1, 2, 9 -> 1")
-	ofi.ns.Actions.adjust("Ofi Cer", "O", -1, { silent = true })
-	ofi.ns.Actions.adjust("Ofi Cer", "M", 2, { silent = true })
-	advance(3)
-	eq(select(1, ofi.ns.UI.guildMedian("boa woa")), 4, "an even number: MS 2, 3, 4, 10 -> 3.5, rounded up to 4")
-	ofi.ns.Actions.adjust("Ofi Cer", "M", -2, { silent = true })
-	advance(3)
+	eq(n, 4, "the median is taken from raiders and trials at max level, +1s or not (not alts, not a level 30, not the newcomer)")
+	eq(medMS, 2, "MS: 0, 1, 3, 4 -> 2 (the officer on 0 counts)")
+	eq(medOS, 1, "OS: 0, 0, 1, 2 -> 0.5, rounded up to 1")
 	ofi.popup = nil
 	ofi.ns.UI.playerMenu(ofi.env.UIParent, "fresh face")
 	check(ofi.menu and ofi.menu:find("Bring up to the guild median...") ~= nil, "officers get it in the Standings right-click menu")
@@ -3176,8 +3167,8 @@ do
 	local p = ofi.popup
 	check(p and p.which == "PLUSONE_MEDIAN", "it asks first")
 	local text = p and p.text or ""
-	check(text:find("MS +3, OS +1", 1, true) and text:find("5 raiders and trials", 1, true), "showing the guild median and where it's from")
-	check(text:find("Fresh Face has MS +1, OS +0", 1, true) and text:find("Give Fresh Face MS +2 and OS +1?", 1, true),
+	check(text:find("MS +2, OS +1", 1, true) and text:find("4 raiders and trials at max level", 1, true), "showing the guild median and where it's from")
+	check(text:find("Fresh Face has MS +1, OS +0", 1, true) and text:find("Give Fresh Face MS +1 and OS +1?", 1, true),
 		"what they have, and what they'd get to reach it")
 	local said = #ofi.raidChat
 	local realInRaid = ofi.ns.inRaid
@@ -3185,10 +3176,10 @@ do
 	ofi.env.StaticPopupDialogs.PLUSONE_MEDIAN.OnAccept(p, p.data)
 	ofi.ns.inRaid = realInRaid
 	advance(3)
-	eq(counts(boa, "Fresh Face"), 3, "Give tops up their MS +1s to the median, for everyone")
+	eq(counts(boa, "Fresh Face"), 2, "Give tops up their MS +1s to the median, for everyone")
 	eq(select(2, counts(boa, "Fresh Face")), 1, "and their OS +1s")
 	eq(#ofi.raidChat, said, "without announcing it in raid chat")
-	check(printedContains(ofi, "Fresh Face now has MS +3, OS +1."), "and says where they're at")
+	check(printedContains(ofi, "Fresh Face now has MS +2, OS +1."), "and says where they're at")
 	local noted = false
 	for _, e in ipairs(ofi.ns.Ledger.history and ofi.ns.Ledger.history("fresh face") or {}) do
 		if (e.n or ""):find("guild median", 1, true) then noted = true end
