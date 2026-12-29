@@ -72,6 +72,8 @@ function RollWindow.newList(parent, opts)
 		for i, x in ipairs(all) do if x.key == r.key then index = i break end end
 		row.rank:SetText(index)
 		local extra = r.extra and (" |cffff8800(rolled %dx)|r"):format(r.extra + 1) or ""
+		local tier = Rolls.tierName(r)
+		if tier then extra = (" |cff999999(%s)|r"):format(tier) .. extra end
 		row.name:SetText(UI.colorName(r.name, r.key) .. extra)
 		row.roll:SetText(rollText(r))
 		row.kind:SetText(kindText(r))
@@ -141,7 +143,9 @@ function RollWindow.postRanking(list, item)
 		local plus = r.plusOnes and (" +" .. r.plusOnes) or ""
 		local wish = r.wishOrder and (" list #" .. r.wishOrder) or ""
 		local reroll = r.reroll and r.reroll > 0 and (" reroll " .. r.reroll) or ""
-		parts[#parts + 1] = ("%d) %s %d%s %s%s%s"):format(i, r.name, r.roll, reroll, kind, wish, plus)
+		local tier = Rolls.tierName(r)
+		local name = tier and ("%s (%s)"):format(r.name, tier) or r.name
+		parts[#parts + 1] = ("%d) %s %d%s %s%s%s"):format(i, name, r.roll, reroll, kind, wish, plus)
 	end
 	local head = item and ("Ranking for %s: "):format(item) or "Ranking: "
 	local msg = head .. table.concat(parts, ", ")

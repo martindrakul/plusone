@@ -42,6 +42,7 @@ Ledger.DEFAULT_CONFIG = {
 	quality = 2,       -- lowest item quality logged automatically from Gargul (2 = uncommon)
 	wishlists = true,  -- TMB wishlists come first for main spec rolls
 	quiet = false,     -- quiet raid chat: only roll calls and who won
+	rankPrio = nil,    -- rank priority on rolls: rank index -> 1 raider, 2 trial, 3 alt (nil = off)
 }
 
 ---------------------------------------------------------------------- encoding
@@ -124,9 +125,19 @@ function Ledger.encodeConfig(cfg)
 	local trusted = {}
 	for _, name in pairs(cfg.trusted or {}) do trusted[#trusted + 1] = clean(name, 48):gsub("[,;=]", " ") end
 	table.sort(trusted)
-	return ("r=%d;tr=%s;ms=%d-%d;os=%d-%d;q=%d;wl=%d;qc=%d"):format(
+	local s = ("r=%d;tr=%s;ms=%d-%d;os=%d-%d;q=%d;wl=%d;qc=%d"):format(
 		cfg.rank, table.concat(trusted, ","), cfg.msMin, cfg.msMax, cfg.osMin, cfg.osMax, cfg.quality,
 		cfg.wishlists == false and 0 or 1, cfg.quiet and 1 or 0)
+	-- One digit per guild rank, from the guild master down. Left out when off, so older
+	-- versions read the same settings as before.
+	if type(cfg.rankPrio) == "table" then
+		local top = -1
+		for i in pairs(cfg.rankPrio) do if i > top then top = i end end
+		local digits = {}
+		for i = 0, math.min(top, 9) do digits[#digits + 1] = tostring(cfg.rankPrio[i] or 3) end
+		if #digits > 0 then s = s .. ";rp=" .. table.concat(digits) end
+	end
+	return s
 end
 
 local function copyDefaults()
@@ -134,6 +145,7 @@ local function copyDefaults()
 	return {
 		rank = d.rank, trusted = {}, msMin = d.msMin, msMax = d.msMax,
 		osMin = d.osMin, osMax = d.osMax, quality = d.quality, wishlists = d.wishlists, quiet = d.quiet,
+		rankPrio = nil,
 	}
 end
 
@@ -162,6 +174,11 @@ function Ledger.decodeConfig(s)
 			cfg.wishlists = v ~= "0"
 		elseif k == "qc" then
 			cfg.quiet = v == "1"
+		elseif k == "rp" then
+			if v:match("^[123]+$") and #v <= 10 then
+				cfg.rankPrio = {}
+				for i = 1, #v do cfg.rankPrio[i - 1] = tonumber(v:sub(i, i)) end
+			end
 		end
 	end
 	return cfg

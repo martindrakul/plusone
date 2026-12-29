@@ -369,6 +369,12 @@ local function setupPopups()
 		OnShow = function(self) local box = popupEditBox(self) if box then box:SetText("") box:SetFocus() end end,
 		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 	}
+	StaticPopupDialogs["PLUSONE_MEDIAN"] = {
+		text = "%s",
+		button1 = "Give", button2 = CANCEL or "Cancel",
+		OnAccept = function(_, data) if data then UI.giveMedian(data) end end,
+		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+	}
 	StaticPopupDialogs["PLUSONE_REMOVE_ITEM"] = {
 		text = "Remove %s from the loot log?\n\nIts +1 goes too. You can bring it back from the History tab.",
 		button1 = YES or "Yes", button2 = NO or "No",
@@ -394,6 +400,66 @@ function UI.adjustWithNote(name, kind, delta)
 	if dialog then dialog.data = { name = name, kind = kind, delta = delta } end
 end
 
+-- The guild's median +1s: the middle of everyone at max level who has any, leaving
+-- out `except`. A fair place to start someone new. Halves round up, so a newcomer never
+-- starts ahead of the middle. Returns ms, os, and how many members it's taken from.
+function UI.guildMedian(except)
+	local top = Guild.maxLevel()
+	local ms, os = {}, {}
+	for key, s in pairs(Ledger.standings()) do
+		local m = Guild.members[key]
+		if key ~= except and m and (not top or not m.level or m.level >= top) and (s.ms > 0 or s.os > 0) then
+			ms[#ms + 1], os[#os + 1] = s.ms, s.os
+		end
+	end
+	local function median(list)
+		local n = #list
+		if n == 0 then return 0 end
+		table.sort(list)
+		if n % 2 == 1 then return list[(n + 1) / 2] end
+		return math.ceil((list[n / 2] + list[n / 2 + 1]) / 2)
+	end
+	return median(ms), median(os), #ms
+end
+
+-- Show what bringing this player up to the guild median would give them, with a
+-- button to give it.
+function UI.offerMedian(key)
+	if not ns.iAmEditor() then ns.print("Only officers can change +1s.") return end
+	local name = nameOf(key)
+	if not name then return end
+	local medMS, medOS, n = UI.guildMedian(key)
+	if n == 0 then
+		ns.print("Nobody at max level has any +1s yet, so there's no median to start from.")
+		return
+	end
+	local ms, os = Ledger.counts(key)
+	local addMS, addOS = math.max(0, medMS - ms), math.max(0, medOS - os)
+	local from = ("Guild median: MS +%d, OS +%d\n|cffaaaaaa(the middle of the %d members at max level who have +1s)|r"):format(medMS, medOS, n)
+	if addMS == 0 and addOS == 0 then
+		ns.print(("%s already has the guild median or more (MS +%d, OS +%d; they have MS +%d, OS +%d)."):format(name, medMS, medOS, ms, os))
+		return
+	end
+	local gives = {}
+	if addMS > 0 then gives[#gives + 1] = ("MS +%d"):format(addMS) end
+	if addOS > 0 then gives[#gives + 1] = ("OS +%d"):format(addOS) end
+	local text = ("%s\n\n%s has MS +%d, OS +%d.\n\nGive %s %s?"):format(from, name, ms, os, name, table.concat(gives, " and "))
+	setupPopups()
+	local dialog = StaticPopup_Show("PLUSONE_MEDIAN", text)
+	if dialog then dialog.data = { name = name, ms = addMS, os = addOS, medMS = medMS, medOS = medOS } end
+end
+
+function UI.giveMedian(d)
+	local note = ("Starting +1s: the guild median (MS +%d, OS +%d)"):format(d.medMS, d.medOS)
+	local done = false
+	if d.ms > 0 and ns.Actions.adjust(d.name, "M", d.ms, { note = note, silent = true }) then done = true end
+	if d.os > 0 and ns.Actions.adjust(d.name, "O", d.os, { note = note, silent = true }) then done = true end
+	if done then
+		local ms, os = Ledger.counts(ns.key(d.name))
+		ns.print(("%s now has MS +%d, OS +%d."):format(d.name, ms, os))
+	end
+end
+
 -- Officer actions on one player, as a menu.
 local function playerMenu(owner, key)
 	local name = nameOf(key)
@@ -409,6 +475,7 @@ local function playerMenu(owner, key)
 		entries[#entries + 1] = { text = "Give OS +1", fn = function() ns.Actions.adjust(name, "O", 1) end }
 		entries[#entries + 1] = { text = "Take away MS +1", fn = function() ns.Actions.adjust(name, "M", -1) end, disabled = ms <= 0 }
 		entries[#entries + 1] = { text = "Take away OS +1", fn = function() ns.Actions.adjust(name, "O", -1) end, disabled = os <= 0 }
+		entries[#entries + 1] = { text = "Bring up to the guild median...", fn = function() UI.offerMedian(key) end }
 		entries[#entries + 1] = { text = "With a note", sub = {
 			{ text = "MS +1...", fn = function() UI.adjustWithNote(name, "M", 1) end },
 			{ text = "OS +1...", fn = function() UI.adjustWithNote(name, "O", 1) end },
@@ -1409,13 +1476,72 @@ end
 
 ---------------------------------------------------------------------- settings
 
+local function copyRankPrio(map)
+	if type(map) ~= "table" then return nil end
+	local out = {}
+	for i, t in pairs(map) do out[i] = t end
+	return out
+end
+
+-- Rank priority when it's first turned on: the rank called Raider and every rank above
+-- it (guild master, officers, raid leads) as raiders, a rank with "trial" in its name
+-- as trials, the rest as alts. Without a Raider rank, every rank starts as a raider.
+local function defaultRankPrio()
+	local maxIndex = -1
+	for i in pairs(Guild.ranks) do if i > maxIndex then maxIndex = i end end
+	local raider = ns.Wishlist.defaultMinRank() or maxIndex
+	local map = {}
+	for i = 0, maxIndex do
+		local name = (Guild.ranks[i] or ""):lower()
+		if i <= raider then map[i] = 1 elseif name:find("trial", 1, true) then map[i] = 2 else map[i] = 3 end
+	end
+	return map
+end
+
+-- The menu behind the Rank priority button: off, or each rank as raider, trial or alt.
+function UI.rankPrioMenu(owner, draft)
+	local entries = { { title = true, text = "Rank priority on rolls" } }
+	local map = draft.rankPrio
+	if map then
+		entries[#entries + 1] = { text = "Turn off", fn = function() draft.rankPrio = nil UI.refresh() end }
+		entries[#entries + 1] = { divider = true }
+		local maxIndex = -1
+		for i in pairs(Guild.ranks) do if i > maxIndex then maxIndex = i end end
+		for i = 0, maxIndex do
+			local sub = {}
+			for t, tierName in ipairs(ns.Rolls.TIERS) do
+				local mark = (map[i] or 3) == t and "|cff00ff00> |r" or "   "
+				sub[#sub + 1] = { text = mark .. tierName, fn = function() map[i] = t UI.refresh() end }
+			end
+			entries[#entries + 1] = { text = ("%s: %s"):format(Guild.rankName(i), ns.Rolls.TIERS[map[i] or 3]), sub = sub }
+		end
+	else
+		entries[#entries + 1] = { text = "Turn on", fn = function() draft.rankPrio = defaultRankPrio() UI.refresh() end }
+	end
+	UI.menu(owner, entries)
+end
+
+-- "Raider: Guild Master, Officer, Raider", one line per tier, for the tooltip.
+local function rankPrioLines(map)
+	local lines = {}
+	if not map then return lines end
+	local maxIndex = -1
+	for i in pairs(Guild.ranks) do if i > maxIndex then maxIndex = i end end
+	for t, tierName in ipairs(ns.Rolls.TIERS) do
+		local names = {}
+		for i = 0, maxIndex do if (map[i] or 3) == t then names[#names + 1] = Guild.rankName(i) end end
+		if #names > 0 then lines[#lines + 1] = tierName .. ": " .. table.concat(names, ", ") end
+	end
+	return lines
+end
+
 local function draftFrom(cfg)
 	local trusted = {}
 	for k, v in pairs(cfg.trusted) do trusted[k] = v end
 	return {
 		rank = cfg.rank, trusted = trusted, quality = cfg.quality,
 		msMin = cfg.msMin, msMax = cfg.msMax, osMin = cfg.osMin, osMax = cfg.osMax,
-		wishlists = cfg.wishlists ~= false, quiet = cfg.quiet == true,
+		wishlists = cfg.wishlists ~= false, quiet = cfg.quiet == true, rankPrio = copyRankPrio(cfg.rankPrio),
 	}
 end
 
@@ -1513,8 +1639,10 @@ local function buildSettings(page)
 	page.osMax:SetPoint("LEFT", dash2, "RIGHT", 8, 0)
 	y = y - 32
 
-	local qualityLabel = label(left, "GameFontNormalSmall", "Lowest item quality logged from Gargul")
+	local qualityLabel = label(left, "GameFontNormalSmall", "Lowest quality from Gargul")
 	qualityLabel:SetPoint("TOPLEFT", 0, y)
+	local prioLabel = label(left, "GameFontNormalSmall", "Rank priority on rolls")
+	prioLabel:SetPoint("TOPLEFT", 172, y)
 	y = y - 16
 	page.quality = dropdown(left, 160, function(_, root)
 		for q = 0, 5 do
@@ -1527,6 +1655,16 @@ local function buildSettings(page)
 		end
 	end)
 	page.quality:SetPoint("TOPLEFT", 0, y - 4)
+	page.rankPrio = button(left, "Off", 150, function(self)
+		if page.draft then UI.rankPrioMenu(self, page.draft) end
+	end)
+	page.rankPrio:SetPoint("TOPLEFT", 172, y - 4)
+	tooltip(page.rankPrio, function(tt)
+		tt:AddLine("Rank priority on rolls")
+		tt:AddLine("Raiders go first, then trials, then alts. Click to turn it on and set each guild rank (officers too) as a raider, trial or alt.", 1, 1, 1, true)
+		tt:AddLine("Main spec still comes before off spec, so an alt's MS roll beats a raider's OS roll. Within the same group: fewer +1s, then the higher roll. Only in raids that count +1s.", 1, 1, 1, true)
+		for _, l in ipairs(rankPrioLines(page.draft and page.draft.rankPrio)) do tt:AddLine(l, 0.7, 0.9, 1, true) end
+	end)
 	y = y - 36
 
 	page.wishlists = checkbox(left, "Use TMB wishlists",
@@ -1554,6 +1692,7 @@ local function buildSettings(page)
 		local d = page.draft
 		local cfg = {
 			rank = d.rank, trusted = d.trusted, quality = d.quality, wishlists = d.wishlists, quiet = d.quiet,
+			rankPrio = d.rankPrio,
 			msMin = tonumber(page.msMin:GetText()) or d.msMin, msMax = tonumber(page.msMax:GetText()) or d.msMax,
 			osMin = tonumber(page.osMin:GetText()) or d.osMin, osMax = tonumber(page.osMax:GetText()) or d.osMax,
 		}
@@ -1696,11 +1835,12 @@ local function refreshSettings(page)
 	if fresh or not page.osMin:HasFocus() then page.osMin:SetText(tostring(d.osMin)) end
 	if fresh or not page.osMax:HasFocus() then page.osMax:SetText(tostring(d.osMax)) end
 	page.quality:GenerateMenu()
+	page.rankPrio:SetText(d.rankPrio and "On (click to set ranks)" or "Off")
 	page.wishlists:sync()
 	page.quiet:sync()
 
 	for _, w in ipairs({ page.rank, page.trustedAdd, page.trustedAddButton, page.trustedRemove,
-		page.msMin, page.msMax, page.osMin, page.osMax, page.quality, page.wishlists, page.quiet, page.save, page.discard }) do
+		page.msMin, page.msMax, page.osMin, page.osMax, page.quality, page.rankPrio, page.wishlists, page.quiet, page.save, page.discard }) do
 		w:SetEnabled(canEdit)
 	end
 	local ce = Ledger.configEntry()

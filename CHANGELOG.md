@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0
+
+- **Rank priority on rolls.** Officers can make raiders go first, then trials, then alts (Settings → **Rank priority on rolls**, off to start with). Each guild rank is set as a raider, a trial or an alt, guild master and officers included. Turning it on starts the rank called Raider and every rank above it as raiders, a rank with "trial" in its name as trials, and the rest as alts. Main spec still comes before off spec, so an alt's MS roll beats a raider's OS roll; within the same group it's fewer +1s, then the higher roll. Roll lists, **Post to raid** and the "who's first" line show "(Trial)" or "(Alt)" next to the name, and the roll buttons' place in line counts rank too. Only in raids that count +1s. The setting syncs with the other guild settings; older versions ignore it
+- **Starting +1s at the guild median.** Right-click someone in Standings → **Bring up to the guild median...** shows the guild's median MS and OS +1s, from everyone at max level who has any (halves round up, so a newcomer never starts ahead of the middle), what they have and what they'd get. **Give** tops them up, with a note in History, without announcing it in raid chat
+
 ## 3.9.0
 
 - **Counting +1s starts the loot session.** When you take master loot and PlusOne asks whether this raid counts +1s, **Count +1s** now also starts your loot session. **No +1s** doesn't, so you can still use Gargul for a farm run

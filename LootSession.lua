@@ -328,6 +328,8 @@ local function describeRoll(r)
 	local kind = (r.kind == "M" and "MS") or (r.kind == "O" and "OS") or (r.lo .. "-" .. r.hi)
 	local parts = { kind .. " " .. r.roll }
 	if r.reroll and r.reroll > 0 then parts[1] = parts[1] .. ", reroll " .. r.reroll end
+	local tier = ns.Rolls.tierName(r)
+	if tier then parts[#parts + 1] = tier end
 	if r.wishOrder then parts[#parts + 1] = "wishlist #" .. r.wishOrder end
 	if r.plusOnes and ns.Raid.counting() then parts[#parts + 1] = ("%s +1s: %d"):format(kind, r.plusOnes) end
 	return table.concat(parts, ", ")

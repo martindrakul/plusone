@@ -3140,5 +3140,137 @@ do
 	boa.env.PlusOneFrame:Hide()
 end
 
+print("-- a new member starts at the guild's median +1s")
+do
+	ofi.ns.Actions.reset("*", "median test")
+	advance(3)
+	-- At max level with +1s: Boa 1/0, Rai 3/2, Mem 4/1, So 2/0. Trus has more, but is level 30.
+	for _, x in ipairs({ { "Boa Woa", 1, 0 }, { "Rai Der", 3, 2 }, { "Mem Ber", 4, 1 }, { "So Cial", 2, 0 }, { "Trus Ted", 10, 9 } }) do
+		ofi.ns.Actions.adjust(x[1], "M", x[2], { silent = true })
+		if x[3] > 0 then ofi.ns.Actions.adjust(x[1], "O", x[3], { silent = true }) end
+	end
+	roster["trus ted"].level = 30
+	addMember("Fresh", "Face", 4, "PALADIN")
+	ofi.env.C_GuildInfo.GuildRoster()
+	advance(3)
+	ofi.ns.Actions.adjust("Fresh Face", "M", 1, { silent = true })   -- won something as a trial
+	advance(3)
+	local medMS, medOS, n = ofi.ns.UI.guildMedian("fresh face")
+	eq(n, 4, "the median is taken from the members at max level who have +1s (not the newcomer, not a level 30)")
+	eq(medMS, 3, "MS: 1, 2, 3, 4 -> 2.5, rounded up to 3")
+	eq(medOS, 1, "OS: 0, 0, 1, 2 -> 0.5, rounded up to 1")
+	ofi.popup = nil
+	ofi.ns.UI.playerMenu(ofi.env.UIParent, "fresh face")
+	check(ofi.menu and ofi.menu:find("Bring up to the guild median...") ~= nil, "officers get it in the Standings right-click menu")
+	ofi.menu:pick("Bring up to the guild median...")
+	local p = ofi.popup
+	check(p and p.which == "PLUSONE_MEDIAN", "it asks first")
+	local text = p and p.text or ""
+	check(text:find("MS +3, OS +1", 1, true) and text:find("4 members", 1, true), "showing the guild median and where it's from")
+	check(text:find("Fresh Face has MS +1, OS +0", 1, true) and text:find("Give Fresh Face MS +2 and OS +1?", 1, true),
+		"what they have, and what they'd get to reach it")
+	local said = #ofi.raidChat
+	local realInRaid = ofi.ns.inRaid
+	ofi.ns.inRaid = function() return true end   -- would a +1 be announced right now? yes
+	ofi.env.StaticPopupDialogs.PLUSONE_MEDIAN.OnAccept(p, p.data)
+	ofi.ns.inRaid = realInRaid
+	advance(3)
+	eq(counts(boa, "Fresh Face"), 3, "Give tops up their MS +1s to the median, for everyone")
+	eq(select(2, counts(boa, "Fresh Face")), 1, "and their OS +1s")
+	eq(#ofi.raidChat, said, "without announcing it in raid chat")
+	check(printedContains(ofi, "Fresh Face now has MS +3, OS +1."), "and says where they're at")
+	local noted = false
+	for _, e in ipairs(ofi.ns.Ledger.history and ofi.ns.Ledger.history("fresh face") or {}) do
+		if (e.n or ""):find("guild median", 1, true) then noted = true end
+	end
+	if ofi.ns.Ledger.history then check(noted, "History says why") end
+	ofi.popup = nil
+	ofi.ns.UI.offerMedian("fresh face")
+	check(ofi.popup == nil and printedContains(ofi, "already has the guild median or more"), "asking again: they're there already")
+	mem.popup, mem.printed = nil, {}
+	mem.ns.UI.offerMedian("fresh face")
+	check(mem.popup == nil and printedContains(mem, "Only officers can change +1s."), "only officers can")
+	ofi.ns.Actions.reset("*", "median test, again")
+	advance(3)
+	ofi.ns.UI.offerMedian("fresh face")
+	check(printedContains(ofi, "no median to start from"), "right after a reset there's no median yet")
+	roster["trus ted"].level = nil
+end
+
+print("-- rank priority: raiders, then trials, then alts")
+do
+	-- Ranks here: Guild Master 0 (Boa), Officer 1 (Ofi), Raider 2 (Rai), Member 3 (Mem, Trus), Social 4 (So).
+	local draft = { }
+	ofi.menu = nil
+	ofi.ns.UI.rankPrioMenu(ofi.env.UIParent, draft)
+	ofi.menu:pick("Turn on")
+	local m = draft.rankPrio
+	check(m and m[0] == 1 and m[1] == 1 and m[2] == 1, "turning it on: Raider and every rank above it (GM, officers) start as raiders")
+	check(m and m[3] == 3 and m[4] == 3, "and the ranks below as alts")
+	ofi.menu = nil
+	ofi.ns.UI.rankPrioMenu(ofi.env.UIParent, draft)
+	check(ofi.menu:find("Guild Master: Raider") and ofi.menu:find("Officer: Raider") and ofi.menu:find("Member: Alt"),
+		"each rank is listed with what it counts as")
+	ofi.menu:find("Member: Alt"):pick("Trial")
+	ofi.menu:find("Officer: Raider"):pick("Alt")
+	check(draft.rankPrio[3] == 2 and draft.rankPrio[1] == 3, "any rank can be set as a raider, trial or alt, officers too")
+	local cfg = ofi.ns.Ledger.config()
+	local new = {}
+	for k, v in pairs(cfg) do new[k] = v end
+	new.rankPrio = draft.rankPrio
+	check(ofi.ns.Actions.saveConfig(new) ~= nil, "saved with the guild settings")
+	advance(5)
+	local bm = boa.ns.Ledger.config().rankPrio
+	check(bm and bm[0] == 1 and bm[1] == 3 and bm[2] == 1 and bm[3] == 2 and bm[4] == 3, "and the rest of the guild has it")
+	local enc = ofi.ns.Ledger.encodeConfig(new)
+	check(enc:find(";rp=13123", 1, true) ~= nil, "stored as one digit per rank")
+	local off = {}
+	for k, v in pairs(new) do off[k] = v end
+	off.rankPrio = nil
+	check(not ofi.ns.Ledger.encodeConfig(off):find("rp=", 1, true), "and left out when it's off, so older versions read the settings as before")
+	check(ofi.ns.Ledger.decodeConfig("r=1;rp=9x").rankPrio == nil, "a garbled setting is ignored")
+
+	local function roll(key, name, kind, n, order) return { key = key, name = name, kind = kind, roll = n, order = order } end
+	local session = { rolls = {
+		["rai der"] = roll("rai der", "Rai Der", "M", 20, 1),        -- raider
+		["mem ber"] = roll("mem ber", "Mem Ber", "M", 90, 2),        -- trial
+		["so cial"] = roll("so cial", "So Cial", "M", 99, 3),        -- alt
+		["ofi cer"] = roll("ofi cer", "Ofi Cer", "M", 98, 4),        -- an officer counted as an alt
+		["boa woa"] = roll("boa woa", "Boa Woa", "O", 100, 5),       -- the GM, off spec
+	} }
+	ofi.ns.Actions.adjust("Rai Der", "M", 3, { silent = true })
+	advance(3)
+	check(ofi.ns.Raid.counting(), "(this raid counts +1s)")
+	local order = {}
+	for _, r in ipairs(ofi.ns.Rolls.ranked(session)) do order[#order + 1] = r.name end
+	eq(table.concat(order, ", "), "Rai Der, Mem Ber, So Cial, Ofi Cer, Boa Woa",
+		"main spec: the raider (even with 3 +1s and a 20), then the trial, then alts by roll; off spec last")
+	local ranked = ofi.ns.Rolls.ranked(session)
+	eq(ofi.ns.Rolls.tierName(ranked[1]), nil, "raiders get no label")
+	eq(ofi.ns.Rolls.tierName(ranked[2]), "Trial", "trials are labelled")
+	eq(ofi.ns.Rolls.tierName(ranked[4]), "Alt", "and so are alts, officers included")
+	local realInGroup, realInRaid, realKeys = ofi.ns.inGroup, ofi.ns.inRaid, ofi.ns.Guild.groupKeys
+	ofi.ns.inGroup = function() return true end
+	ofi.ns.inRaid = function() return true end
+	ofi.ns.Guild.groupKeys = function() return { ["rai der"] = "Rai Der", ["mem ber"] = "Mem Ber", ["so cial"] = "So Cial" } end
+	ofi.ns.RollWindow.postRanking(ranked, "[Thing]")
+	check(ofi.raidChat[#ofi.raidChat]:find("2) Mem Ber (Trial) 90", 1, true) ~= nil, "Post to raid says why the trial is behind")
+	eq(select(1, ofi.ns.Rolls.standing("mem ber", nil, "M")), 2, "the roll window's place in line counts rank too: the trial is 2nd")
+	eq(select(1, ofi.ns.Rolls.standing("so cial", nil, "M")), 3, "the alt 3rd")
+	ofi.ns.Guild.groupKeys = realKeys
+	ofi.ns.inRaid = realInRaid
+	local realCounting = ofi.ns.Raid.counting
+	ofi.ns.Raid.counting = function() return false end
+	order = {}
+	for _, r in ipairs(ofi.ns.Rolls.ranked(session)) do order[#order + 1] = r.name end
+	eq(table.concat(order, ", "), "So Cial, Ofi Cer, Mem Ber, Rai Der, Boa Woa", "in a raid that doesn't count +1s, rank doesn't count either")
+	ofi.ns.Raid.counting = realCounting
+	ofi.ns.inGroup = realInGroup
+	new.rankPrio = nil
+	ofi.ns.Actions.saveConfig(new)
+	advance(5)
+	check(boa.ns.Ledger.config().rankPrio == nil, "turned off again")
+end
+
 print(("\n%d passed, %d failed. %d addon messages, %d bytes, %d note writes."):format(passed, failed, server.sent, server.bytes, server.noteWrites))
 os.exit(failed == 0 and 0 or 1)

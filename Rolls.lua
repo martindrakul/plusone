@@ -1,6 +1,7 @@
 -- Watching /roll results while an item is up, and ranking them: main spec rolls before
--- off spec rolls, fewer +1s of that kind first, then the highest roll. Only guild
--- members' rolls are counted: anyone else in the group is ignored.
+-- off spec rolls, then rank priority if the guild uses it (raiders, then trials, then
+-- alts), fewer +1s of that kind first, then the highest roll. Only guild members' rolls
+-- are counted: anyone else in the group is ignored.
 
 local _, ns = ...
 
@@ -170,10 +171,32 @@ end
 
 local KIND_ORDER = { M = 1, O = 2 }
 
+-- Rank priority (a guild setting): each guild rank counts as a raider (1), trial (2) or
+-- alt (3), and lower goes first. A rank the setting doesn't mention counts as an alt;
+-- a player whose rank isn't known yet goes last (4). nil when the guild doesn't use
+-- it, or the raid doesn't count +1s.
+Rolls.TIERS = { "Raider", "Trial", "Alt" }
+
+function Rolls.tier(key)
+	local map = ns.Ledger.config().rankPrio
+	if type(map) ~= "table" or not ns.Raid.counting() then return nil end
+	local r = ns.Guild.rankOf(key)
+	if r == nil then return 4 end
+	return map[r] or 3
+end
+
+-- What to show next to a roll that rank priority puts behind the raiders ("Trial",
+-- "Alt"), or nil.
+function Rolls.tierName(r)
+	if not r or not r.tier or r.tier <= 1 then return nil end
+	return Rolls.TIERS[r.tier] or "rank unknown"
+end
+
 -- Rolls best first, each with plusOnes = that player's +1s of the kind they rolled.
--- Main spec rolls from raiders with the item on their TMB wishlist come first
--- (wishOrder = their place on their own list, lower wins). In a raid that doesn't
--- count +1s, it's just main spec, off spec, then highest roll.
+-- Main spec before off spec; then rank priority, if the guild uses it (tier, see
+-- Rolls.tier); then raiders with the item on their TMB wishlist (wishOrder = their place
+-- on their own list, lower wins); then fewer +1s; then the highest roll. In a raid that
+-- doesn't count +1s, it's just main spec, off spec, then highest roll.
 -- exclude: keys to leave out (winners of other copies of the item).
 function Rolls.ranked(session, exclude)
 	session = session or Rolls.session
@@ -186,12 +209,15 @@ function Rolls.ranked(session, exclude)
 			r.plusOnes = (r.kind == "M" and ms) or (r.kind == "O" and os) or nil
 			r.wishOrder = useCounts and r.kind == "M" and session.itemID
 				and ns.Wishlist.order(key, session.itemID) or nil
+			r.tier = r.kind and Rolls.tier(key) or nil
 			out[#out + 1] = r
 		end
 	end
 	table.sort(out, function(a, b)
 		local ka, kb = KIND_ORDER[a.kind] or 3, KIND_ORDER[b.kind] or 3
 		if ka ~= kb then return ka < kb end
+		local ta, tb = a.tier or 0, b.tier or 0
+		if ta ~= tb then return ta < tb end
 		local wa, wb = a.wishOrder or math.huge, b.wishOrder or math.huge
 		if wa ~= wb then return wa < wb end
 		local pa, pb = a.plusOnes or 0, b.plusOnes or 0
@@ -206,7 +232,7 @@ end
 
 -- Where a player stands for an item before anyone rolls, by the same rules as
 -- Rolls.ranked: if everyone in the group (guild members) rolled `kind`, how many
--- would be ahead of them on wishlist and +1s, and how many level with them (the
+-- would be ahead of them on rank, wishlist and +1s, and how many level with them (the
 -- roll decides between those). Returns place (1 = first), level, total.
 function Rolls.standing(key, itemID, kind)
 	local useCounts = ns.Raid.counting()
@@ -214,9 +240,9 @@ function Rolls.standing(key, itemID, kind)
 		local ms, os = ns.Ledger.counts(k)
 		local wish = useCounts and kind == "M" and itemID and ns.Wishlist.order(k, itemID) or math.huge
 		local plus = useCounts and (kind == "M" and ms or os) or 0
-		return wish, plus
+		return wish, plus, Rolls.tier(k) or 0
 	end
-	local myWish, myPlus = rank(key)
+	local myWish, myPlus, myTier = rank(key)
 	local ahead, level, total = 0, 0, 0
 	local group = ns.inGroup() and ns.Guild.groupKeys() or { [key] = true }
 	group[key] = group[key] or true
@@ -224,10 +250,10 @@ function Rolls.standing(key, itemID, kind)
 		if k == key or ns.Guild.has(k) then
 			total = total + 1
 			if k ~= key then
-				local w, p = rank(k)
-				if w < myWish or (w == myWish and p < myPlus) then
+				local w, p, t = rank(k)
+				if t < myTier or (t == myTier and (w < myWish or (w == myWish and p < myPlus))) then
 					ahead = ahead + 1
-				elseif w == myWish and p == myPlus then
+				elseif t == myTier and w == myWish and p == myPlus then
 					level = level + 1
 				end
 			end
